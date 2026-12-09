@@ -4,7 +4,7 @@ import {
   Receipt, Tag, BarChart3, Gamepad2, Joystick, FerrisWheel, Ticket, Droplet, Wine, Coffee, Pizza,
   Plus, Pencil, Trash2, Printer, ArrowLeft, FilePenLine, LayoutGrid, ListOrdered, Loader2,
 } from 'lucide-react';
-import { createStore, createInvoiceIdGenerator, createSyncService, fmtMoney, fmtDate, localIso, sameDay, uid } from './common';
+import { createStore, createInvoiceIdGenerator, createSyncService, fmtMoney, fmtDate, localIso, sameDay, uid, stamp, logAction } from './common';
 import {
   useToast, Modal, Btn, Field, inputCls, BillModal, BillPaper, BillText, BillRow, BillDash, BillDots,
   BillFooter, StatisticsTab, DetailRow, useCloudStore, CloudLoading, OfflineBanner,
@@ -171,13 +171,17 @@ const CreateInvoiceScreen = ({ onBack, onSaved, toast, showBill }) => {
     try {
       if (showStart && startNo) {
         const n = parseInt(startNo, 10);
-        if (n > 0) ids.setStartingNumber(n);
+        if (n > 0) {
+          ids.setStartingNumber(n);
+          logAction('qlvt', 'Nhập số đầu ca', `Số hóa đơn đầu ca: ${n}`);
+        }
       }
       const baseId = ids.next();
       const now = localIso();
-      const saved = items.map((it, i) => ({ ...it, id: `${baseId}-${String(i + 1).padStart(2, '0')}`, date: now }));
+      const saved = items.map((it, i) => ({ ...it, ...stamp(), id: `${baseId}-${String(i + 1).padStart(2, '0')}`, date: now }));
       store.set('invoices', [...store.get('invoices', []), ...saved]);
       saved.forEach((inv) => sync.syncInvoice(inv));
+      logAction('qlvt', 'Tạo hóa đơn', `HĐ ${baseId}: ${saved.map((x) => `${x.carTypeName} ${x.carId || ''}${x.quantity > 1 ? ` x${x.quantity}` : ''}`.trim()).join(', ')} – ${fmtMoney(total)}`, { invoiceId: baseId });
       toast(`Đã lưu hóa đơn ${baseId}`);
       onSaved();
       showBill(<CombinedBill items={saved} baseId={baseId} />);
@@ -192,7 +196,7 @@ const CreateInvoiceScreen = ({ onBack, onSaved, toast, showBill }) => {
   return (
     <div className="max-w-2xl mx-auto flex flex-col min-h-[calc(100vh-56px)]">
       <div className="flex items-center gap-2 p-3 bg-white border-b sticky top-14 z-10">
-        <button onClick={onBack} className="p-2 rounded-lg hover:bg-slate-100"><ArrowLeft size={20} /></button>
+        {onBack && <button onClick={onBack} className="p-2 rounded-lg hover:bg-slate-100"><ArrowLeft size={20} /></button>}
         <h2 className="font-bold text-lg">Tạo Hóa Đơn Mới</h2>
       </div>
       <div className="flex flex-wrap gap-2 p-3">
@@ -550,7 +554,19 @@ export default function BraceletApp({ onLogout, startAdmin = false, exitLabel, e
 
   if (!ready) return embedded ? <CloudLoading inline /> : <CloudLoading />;
 
-  const content = creating ? (
+  // Nhân viên: chỉ tạo hóa đơn mới, không xem danh sách hóa đơn cũ (cần xem / xóa thì nhắn admin)
+  const content = !admin ? (
+    <>
+      <CreateInvoiceScreen
+        key={listKey}
+        onBack={null}
+        onSaved={() => setListKey((k) => k + 1)}
+        toast={toast}
+        showBill={setBill}
+      />
+      <p className="text-center text-xs text-slate-400 px-4 pb-6">Cần xem lại hoặc xóa hóa đơn: nhắn admin.</p>
+    </>
+  ) : creating ? (
     <CreateInvoiceScreen
       onBack={() => setCreating(false)}
       onSaved={() => { setCreating(false); setListKey((k) => k + 1); }}
@@ -589,7 +605,7 @@ export default function BraceletApp({ onLogout, startAdmin = false, exitLabel, e
       onLogout={onLogout}
       store={store}
       backupName="qlvongtay"
-      allowBackup
+      allowBackup={admin}
       toast={toast}
     >
       {content}

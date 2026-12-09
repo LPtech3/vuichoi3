@@ -36,3 +36,24 @@ exception when duplicate_object then null; end $$;
 do $$ begin
   alter publication supabase_realtime add table public.service_invoices;
 exception when duplicate_object then null; end $$;
+
+-- Nhật ký thao tác: ai (nhân viên nào) làm gì trong 2 app.
+-- Chỉ cho thêm và xem, không cho sửa / xóa từ web.
+create table if not exists public.service_logs (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  app text not null,
+  user_id text,
+  user_name text,
+  action text not null,
+  detail jsonb
+);
+create index if not exists service_logs_at on public.service_logs (at desc);
+alter table public.service_logs enable row level security;
+drop policy if exists "service_logs insert" on public.service_logs;
+create policy "service_logs insert" on public.service_logs for insert with check (true);
+drop policy if exists "service_logs select" on public.service_logs;
+create policy "service_logs select" on public.service_logs for select using (true);
+do $$ begin
+  alter publication supabase_realtime add table public.service_logs;
+exception when duplicate_object then null; end $$;

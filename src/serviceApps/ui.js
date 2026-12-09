@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Printer, Info, Trash2, Settings, BarChart3, Calendar } from 'lucide-react';
-import { fmtMoney, fmtCompact, fmtDate } from './common';
+import { fmtMoney, fmtCompact, fmtDate, logAction } from './common';
 import VNDateInput from '../VNDateInput';
 
 // ---------- Thông báo nhỏ (giống SnackBar) ----------
@@ -356,6 +356,7 @@ export const StatisticsTab = ({ store, sync, toast, options }) => {
     }
     store.set('invoices', store.get('invoices', []).filter((i) => i.id !== inv.id));
     setAll((list) => list.filter((i) => i.id !== inv.id));
+    logAction(store.app, 'Xóa hóa đơn', `Xóa HĐ ${inv.id} – ${inv.carTypeName || ''} ${inv.carId || ''} – ${fmtMoney(inv.finalAmount)}${inv.staffName ? ` (do ${inv.staffName} tạo)` : ''}`, { invoice: inv });
     toast(`Đã xóa hóa đơn #${inv.id.substring(0, 6)}.`);
   };
 
@@ -485,6 +486,7 @@ export const StatisticsTab = ({ store, sync, toast, options }) => {
         >
           <DetailRow label="Mã hóa đơn:" value={detail.id} />
           <DetailRow label="Thời gian:" value={fmtDate(detail.date, 'HH:mm dd/MM/yyyy')} />
+          <DetailRow label="Nhân viên:" value={detail.staffName ? `${detail.staffName}${detail.staffUsername ? ` (@${detail.staffUsername})` : ''}` : 'Không rõ'} />
           {options.showDuration && <DetailRow label="Thời gian thuê:" value={`${detail.duration} phút`} />}
           <DetailRow label={options.nameLabel} value={detail.carId || 'N/A'} />
           <DetailRow label={options.typeLabel} value={detail.carTypeName} />

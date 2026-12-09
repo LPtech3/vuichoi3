@@ -3,11 +3,12 @@
 //  - Doanh thu + hóa đơn hôm nay của 2 app
 //  - Mở thẳng 2 app ở chế độ Admin để quản lý giá, xe, dịch vụ, thống kê...
 import React, { useEffect, useMemo, useState } from 'react';
-import { Car, Watch, ExternalLink, RefreshCcw, Receipt } from 'lucide-react';
+import { Car, Watch, ExternalLink, RefreshCcw, Receipt, History } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { fmtMoney, fmtDate } from './common';
 import CarApp from './CarApp';
 import BraceletApp from './BraceletApp';
+import VNDateInput from '../VNDateInput';
 
 const APPS = {
   qlxe: { label: 'Quản lý xe', icon: Car, color: '#2563eb' },
@@ -41,6 +42,94 @@ const carState = (car, now) => {
     };
   }
   return { text: 'Sẵn sàng', color: '#2E7D32', bg: '#E8F5E9', order: 2 };
+};
+
+const ACTION_COLORS = {
+  'Xóa hóa đơn': 'bg-red-100 text-red-700',
+  'Báo hỏng xe': 'bg-red-50 text-red-600',
+  'Kết thúc xe': 'bg-orange-100 text-orange-700',
+  'Chuyển xe': 'bg-amber-100 text-amber-700',
+  'Cho thuê xe': 'bg-blue-100 text-blue-700',
+  'Tạo hóa đơn': 'bg-purple-100 text-purple-700',
+  'Bán đồ uống': 'bg-sky-100 text-sky-700',
+};
+const todayStr = () => fmtDate(new Date(), 'yyyy-MM-dd');
+
+// Nhật ký: nhân viên nào làm gì, lúc nào (bảng service_logs)
+const ActivityLog = () => {
+  const [day, setDay] = useState(todayStr);
+  const [app, setApp] = useState('');
+  const [who, setWho] = useState('');
+  const [rows, setRows] = useState([]);
+  const [err, setErr] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      const from = new Date(day + 'T00:00:00');
+      const to = new Date(from.getTime() + 86400000);
+      const { data, error } = await supabase
+        .from('service_logs')
+        .select('*')
+        .gte('at', from.toISOString())
+        .lt('at', to.toISOString())
+        .order('at', { ascending: false })
+        .limit(1000);
+      if (!alive) return;
+      if (error) setErr(error.message);
+      else { setErr(''); setRows(data); }
+    };
+    load();
+    const channel = supabase
+      .channel(`service_logs_${Math.random().toString(36).slice(2)}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'service_logs' }, load)
+      .subscribe();
+    return () => { alive = false; supabase.removeChannel(channel); };
+  }, [day]);
+
+  const people = useMemo(() => [...new Set(rows.map((r) => r.user_name || 'Không rõ'))].sort(), [rows]);
+  const shown = rows.filter((r) => (!app || r.app === app) && (!who || (r.user_name || 'Không rõ') === who));
+
+  return (
+    <div className="bg-white rounded-2xl shadow-sm border border-slate-100 p-5">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+        <h3 className="font-bold text-lg text-slate-800 flex items-center gap-2"><History size={20} /> Nhật ký thao tác</h3>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <VNDateInput type="date" value={day} onChange={(e) => e.target.value && setDay(e.target.value)} className="border rounded-lg px-3 py-1.5 font-bold text-slate-700" />
+          <select value={app} onChange={(e) => setApp(e.target.value)} className="border rounded-lg px-2 py-1.5 bg-white">
+            <option value="">Cả 2 app</option>
+            {Object.entries(APPS).map(([id, a]) => <option key={id} value={id}>{a.label}</option>)}
+          </select>
+          <select value={who} onChange={(e) => setWho(e.target.value)} className="border rounded-lg px-2 py-1.5 bg-white">
+            <option value="">Mọi người</option>
+            {people.map((p) => <option key={p} value={p}>{p}</option>)}
+          </select>
+        </div>
+      </div>
+      {err && <p className="text-sm text-red-600 mb-2">Không tải được nhật ký: {err}</p>}
+      {shown.length === 0 ? (
+        <p className="text-slate-500 text-sm">Không có thao tác nào.</p>
+      ) : (
+        <div className="divide-y max-h-[480px] overflow-y-auto">
+          {shown.map((r) => (
+            <div key={r.id} className="py-2 flex gap-3 text-sm">
+              <div className="font-mono text-slate-500 whitespace-nowrap pt-0.5">{fmtDate(r.at, 'HH:mm:ss')}</div>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                  <span className="font-bold text-slate-800">{r.user_name || 'Không rõ'}</span>
+                  {r.detail && r.detail.username && <span className="text-xs text-slate-400">@{r.detail.username}</span>}
+                  <span className={`px-2 py-0.5 rounded text-xs font-bold ${ACTION_COLORS[r.action] || 'bg-slate-100 text-slate-600'}`}>{r.action}</span>
+                  <span className="text-xs" style={{ color: APPS[r.app]?.color }}>{APPS[r.app]?.label}</span>
+                </div>
+                <div className="text-slate-600 break-words">{r.detail && r.detail.text}</div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+      <p className="text-xs text-slate-400 mt-3">Nhật ký chỉ ghi thêm, nhân viên không sửa hay xóa được.</p>
+    </div>
+  );
 };
 
 export default function AdminServices() {
@@ -201,6 +290,7 @@ export default function AdminServices() {
                   <th className="py-2 pr-3">Giờ</th>
                   <th className="py-2 pr-3">App</th>
                   <th className="py-2 pr-3">Mã HĐ</th>
+                  <th className="py-2 pr-3">Nhân viên</th>
                   <th className="py-2 pr-3">Nội dung</th>
                   <th className="py-2 text-right">Thành tiền</th>
                 </tr>
@@ -211,6 +301,7 @@ export default function AdminServices() {
                     <td className="py-2 pr-3 whitespace-nowrap">{fmtDate(i.date, 'HH:mm')}</td>
                     <td className="py-2 pr-3 whitespace-nowrap" style={{ color: APPS[i.app]?.color }}>{APPS[i.app]?.label}</td>
                     <td className="py-2 pr-3 whitespace-nowrap font-mono text-xs">{i.id}</td>
+                    <td className="py-2 pr-3 whitespace-nowrap">{i.staffName || <span className="text-slate-300">–</span>}</td>
                     <td className="py-2 pr-3">
                       {i.carTypeName}
                       {i.carId ? ` – ${i.carId}` : ''}
@@ -225,6 +316,8 @@ export default function AdminServices() {
           </div>
         )}
       </div>
+
+      <ActivityLog />
     </div>
   );
 }

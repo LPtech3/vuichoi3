@@ -244,6 +244,49 @@ export const createInvoiceIdGenerator = (store, prefix) => {
   };
 };
 
+// ---------- Ai đang thao tác (để lại dấu vết) ----------
+// App.js gọi setActor(user) khi đăng nhập; mọi hóa đơn và thao tác đều ghi lại tài khoản này.
+let actor = null;
+export const setActor = (u) => {
+  actor = u ? { id: u.id, name: u.name, username: u.username } : null;
+};
+export const getActor = () => actor;
+// Gắn vào hóa đơn: nhân viên nào tạo
+export const stamp = () => (actor ? { staffId: actor.id, staffName: actor.name, staffUsername: actor.username } : {});
+
+// Nhật ký thao tác (bảng service_logs: chỉ thêm + xem, web không sửa/xóa được).
+// Mất mạng thì để ở máy, có mạng lại gửi tiếp.
+const LOG_QUEUE = 'service_logs_pending';
+const readLogQueue = () => {
+  try { return JSON.parse(localStorage.getItem(LOG_QUEUE)) || []; } catch { return []; }
+};
+const flushLogs = async () => {
+  const q = readLogQueue();
+  if (!q.length) return;
+  try {
+    const { error } = await supabase.from('service_logs').insert(q);
+    if (!error) {
+      const sent = new Set(q.map((x) => x.at));
+      localStorage.setItem(LOG_QUEUE, JSON.stringify(readLogQueue().filter((x) => !sent.has(x.at))));
+    }
+  } catch {
+    /* thử lại lần sau */
+  }
+};
+export const logAction = (app, action, text, extra = {}) => {
+  const row = {
+    at: new Date().toISOString(),
+    app,
+    user_id: actor ? actor.id : null,
+    user_name: actor ? actor.name : 'Không rõ',
+    action,
+    detail: { text, username: actor ? actor.username : null, ...extra },
+  };
+  localStorage.setItem(LOG_QUEUE, JSON.stringify([...readLogQueue(), row]));
+  flushLogs();
+};
+if (typeof window !== 'undefined') window.addEventListener('online', flushLogs);
+
 // ---------- Lưu hóa đơn lên Supabase ----------
 // Mất mạng thì đưa vào hàng đợi, có mạng lại sẽ gửi tiếp.
 export const createSyncService = (store) => {

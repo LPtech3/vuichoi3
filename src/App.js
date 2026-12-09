@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
 import CarApp from './serviceApps/CarApp';
 import BraceletApp from './serviceApps/BraceletApp';
+import { setActor } from './serviceApps/common';
 import AdminServices from './serviceApps/AdminServices';
 import {
   User, Lock, LogOut, RefreshCcw, Trash2,
@@ -195,6 +196,8 @@ const clearSession = () => {
 export default function App() {
   const [user, setUser] = useState(null);
   const [restoring, setRestoring] = useState(() => !!loadSessionId()); // đang mở lại phiên đăng nhập đã nhớ
+  // App xe / nhà phao ghi lại tài khoản này ở mỗi hóa đơn và thao tác
+  setActor(user);
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });
 
   // Data States
@@ -512,10 +515,9 @@ export default function App() {
                 // Tab của app bán hàng nằm thẳng trong thanh tab (không phải bấm mở app)
                 ...(hasCar ? [
                   { id: 'car:0', icon: CarFront, label: 'Danh Sách Xe' },
-                  { id: 'car:1', icon: Receipt, label: hasBracelet ? 'Hóa Đơn Xe' : 'Hóa Đơn' },
                 ] : []),
                 ...(hasBracelet ? [
-                  { id: 'vt:0', icon: Receipt, label: hasCar ? 'Hóa Đơn Nhà Phao' : 'Hóa Đơn' },
+                  { id: 'vt:0', icon: Receipt, label: hasCar ? 'Tạo HĐ Nhà Phao' : 'Tạo Hóa Đơn' },
                 ] : []),
               ];
               const current = tabs.find(t => t.id === staffTab) || tabs[0];

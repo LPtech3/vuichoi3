@@ -5,7 +5,7 @@ import {
   CupSoda, EllipsisVertical, Plus, Pencil, Trash2, ArrowUp, ArrowDown, Printer, Settings, ArrowLeft,
   CircleMinus, CirclePlus, LayoutGrid, ListOrdered,
 } from 'lucide-react';
-import { createStore, createInvoiceIdGenerator, createSyncService, fmtMoney, fmtDate, localIso, sameDay, uid } from './common';
+import { createStore, createInvoiceIdGenerator, createSyncService, fmtMoney, fmtDate, localIso, sameDay, uid, stamp, logAction } from './common';
 import {
   useToast, Modal, Btn, Field, inputCls, BillModal, BillPaper, BillText, BillRow, BillDash, BillDots,
   BillFooter, StatisticsTab, DetailRow, useCloudStore, CloudLoading, OfflineBanner,
@@ -137,6 +137,8 @@ const DrinkBill = ({ inv }) => {
 
 const billFor = (inv) => (inv.carTypeName === DRINK_TYPE ? <DrinkBill inv={inv} /> : <CarBill inv={inv} />);
 
+const log = (action, text, extra) => logAction('qlxe', action, text, extra);
+
 const addInvoice = (inv) => {
   store.set('invoices', [...store.get('invoices', []), inv]);
   sync.syncInvoice(inv);
@@ -206,9 +208,11 @@ const CarListTab = ({ toast, showBill, openDrinks }) => {
       note: note || null,
       carId: car.name,
       carTypeName: type.name,
+      ...stamp(),
     };
     patchCar(car.id, { status: 'running', startTime: localIso(now), durationInMinutes: tier.duration, invoiceId });
     addInvoice(inv);
+    log('Cho thuê xe', `Xe ${car.name}: ${tier.duration} phút – ${fmtMoney(inv.finalAmount)}${discountPercent ? ` (giảm ${discountPercent}%)` : ''} – HĐ ${invoiceId}`, { invoiceId, car: car.name });
     setDialog(null);
     showBill(billFor(inv));
   };
@@ -226,6 +230,7 @@ const CarListTab = ({ toast, showBill, openDrinks }) => {
       })
     );
     setDialog(null);
+    log('Chuyển xe', `Chuyển ${remaining} phút từ xe ${oldCar.name} (báo hỏng) sang xe ${newCar.name}`, { from: oldCar.name, to: newCar.name });
     toast(`Đã chuyển ${remaining} phút từ "${oldCar.name}" sang "${newCar.name}"`);
   };
 
@@ -243,6 +248,7 @@ const CarListTab = ({ toast, showBill, openDrinks }) => {
       const next = [...list];
       const [m] = next.splice(from, 1);
       next.splice(from < toIdx ? toIdx - 1 : toIdx, 0, m);
+      log('Đổi thứ tự xe', `Kéo xe ${m.name} từ vị trí ${from + 1} sang ${toIdx + 1}`);
       return next;
     });
   };
@@ -324,7 +330,12 @@ const CarListTab = ({ toast, showBill, openDrinks }) => {
           actions={
             <>
               <Btn kind="ghost" onClick={() => setDialog(null)}>Hủy</Btn>
-              <Btn kind="dangerText" onClick={() => { patchCar(dialog.car.id, { status: 'available', ...clearRun }); setDialog(null); }}>Kết thúc</Btn>
+              <Btn kind="dangerText" onClick={() => {
+                const c = cars.find((x) => x.id === dialog.car.id) || dialog.car;
+                const left = remainingText(c);
+                log('Kết thúc xe', `Kết thúc xe ${c.name}${left && left !== 'Quá giờ' ? ` khi còn ${left}` : ' (đã hết giờ)'}${c.invoiceId ? ` – HĐ ${c.invoiceId}` : ''}`, { car: c.name });
+                patchCar(dialog.car.id, { status: 'available', ...clearRun }); setDialog(null);
+              }}>Kết thúc</Btn>
             </>
           }
         >
@@ -338,7 +349,7 @@ const CarListTab = ({ toast, showBill, openDrinks }) => {
           actions={
             <>
               <Btn kind="ghost" onClick={() => setDialog(null)}>Hủy</Btn>
-              <Btn kind="okText" onClick={() => { patchCar(dialog.car.id, { status: 'available' }); setDialog(null); }}>Sửa xong</Btn>
+              <Btn kind="okText" onClick={() => { log('Sửa xong xe', `Xe ${dialog.car.name} sửa xong, sẵn sàng chạy`, { car: dialog.car.name }); patchCar(dialog.car.id, { status: 'available' }); setDialog(null); }}>Sửa xong</Btn>
             </>
           }
         >
@@ -364,7 +375,7 @@ const CarListTab = ({ toast, showBill, openDrinks }) => {
                     setDialog({ kind: 'transfer', car });
                   }}>Chuyển xe</Btn>
                 )}
-                <Btn kind="warnText" onClick={() => { patchCar(car.id, { status: 'broken', ...clearRun }); setDialog(null); }}>Báo hỏng</Btn>
+                <Btn kind="warnText" onClick={() => { log('Báo hỏng xe', `Báo hỏng xe ${car.name}${isRunning ? ` khi đang chạy (còn ${remainingText(car)}, không chuyển xe)` : ''}`, { car: car.name }); patchCar(car.id, { status: 'broken', ...clearRun }); setDialog(null); }}>Báo hỏng</Btn>
               </>
             }
           >
@@ -493,8 +504,10 @@ const DrinkOrderScreen = ({ onBack, toast, showBill, askAdmin }) => {
       carTypeName: DRINK_TYPE,
       carId: desc,
       note: note || 'Không có ghi chú',
+      ...stamp(),
     };
     addInvoice(inv);
+    log('Bán đồ uống', `${desc} – ${fmtMoney(total)} – HĐ ${inv.id}`, { invoiceId: inv.id });
     toast(`Đã lưu hóa đơn: ${inv.id}`);
     onBack();
     showBill(billFor(inv));
@@ -888,7 +901,8 @@ export default function CarApp({ onLogout, startAdmin = false, exitLabel, embedd
       { label: 'Danh Sách Xe', icon: CarIcon },
       { label: 'Hóa Đơn', icon: Receipt },
     ];
-    return admin ? [...base, { label: 'Cài Đặt Giá', icon: Tag }, { label: 'Thống Kê', icon: BarChart3 }] : base;
+    // Nhân viên chỉ có Danh Sách Xe (không xem hóa đơn cũ); admin thấy hết
+    return admin ? [...base, { label: 'Cài Đặt Giá', icon: Tag }, { label: 'Thống Kê', icon: BarChart3 }] : [base[0]];
   }, [admin]);
 
   if (!ready) return embedded ? <CloudLoading inline /> : <CloudLoading />;
@@ -898,7 +912,7 @@ export default function CarApp({ onLogout, startAdmin = false, exitLabel, embedd
   ) : (
     <>
       {tab === 0 && <CarListTab key={rev} toast={toast} showBill={setBill} openDrinks={() => setDrinks(true)} />}
-      {tab === 1 && <InvoiceTab key={rev} showBill={setBill} />}
+      {tab === 1 && admin && <InvoiceTab key={rev} showBill={setBill} />}
       {tab === 2 && admin && <PricingTab toast={toast} />}
       {tab === 3 && admin && <StatisticsTab key={rev} store={store} sync={sync} toast={toast} options={STAT_OPTIONS} />}
     </>
@@ -928,7 +942,7 @@ export default function CarApp({ onLogout, startAdmin = false, exitLabel, embedd
       onLogout={onLogout}
       store={store}
       backupName="qlxe"
-      allowBackup
+      allowBackup={admin}
       toast={toast}
     >
       {content}
