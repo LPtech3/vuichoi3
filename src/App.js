@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from './supabaseClient';
+import CarApp from './serviceApps/CarApp';
+import BraceletApp from './serviceApps/BraceletApp';
 import {
   User, Lock, LogOut, RefreshCcw, Camera, Trash2, Plus,
   CheckCircle2, Clock, Send, Loader2,
@@ -169,9 +171,23 @@ const processImageInput = (file, maxSizeMB = 0.3) => {
 // --- MAIN APP COMPONENT ---
 // ... (Giữ nguyên phần Imports và Utils ở trên)
 
+// --- TÀI KHOẢN ỨNG DỤNG BÁN HÀNG (Quản lý xe / Vòng tay) ---
+// Tạo/sửa trong Admin > Nhân Sự, chọn Khu vực "Ứng dụng: ...".
+export const SERVICE_APP_ROLES = { app_qlxe: 'Ứng dụng: Quản lý xe', app_qlvongtay: 'Ứng dụng: Quản lý vòng tay' };
+const isServiceAppRole = (role) => Object.prototype.hasOwnProperty.call(SERVICE_APP_ROLES, role);
+const SERVICE_SESSION_KEY = 'service_app_session';
+const loadServiceSession = () => {
+  try {
+    const s = JSON.parse(localStorage.getItem(SERVICE_SESSION_KEY));
+    return s && isServiceAppRole(s.role) ? s : null;
+  } catch {
+    return null;
+  }
+};
+
 // --- MAIN APP COMPONENT ---
 export default function App() {
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(loadServiceSession);
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });
 
   // Data States
@@ -202,6 +218,15 @@ export default function App() {
         .single();
 
       if (error || !data) throw new Error("Sai thông tin đăng nhập");
+
+      // Tài khoản ứng dụng bán hàng: vào thẳng ứng dụng, giữ đăng nhập trên máy này
+      if (isServiceAppRole(data.role)) {
+        const session = { id: data.id, username: data.username, name: data.name, role: data.role };
+        localStorage.setItem(SERVICE_SESSION_KEY, JSON.stringify(session));
+        setLoginForm({ username: '', password: '' });
+        setUser(session);
+        return;
+      }
 
       setUser(data);
 
@@ -281,7 +306,7 @@ export default function App() {
      try {
         const today = getTodayISO();
         const { data: uData } = await supabase.from('app_users').select('*').neq('role', 'admin').order('name');
-        setUsersList(uData || []);
+        setUsersList((uData || []).filter(u => !isServiceAppRole(u.role)));
         const { data: rData } = await supabase.from('job_roles').select('*').order('created_at');
         setRolesList(rData || []);
         const { data: tData } = await supabase.from('task_definitions').select('*').order('time_label', { ascending: true });
@@ -296,6 +321,14 @@ export default function App() {
   };
 
   if (!user) return <ModernLogin loginForm={loginForm} setLoginForm={setLoginForm} handleLogin={handleLogin} notification={notification} loading={loading} />;
+
+  if (isServiceAppRole(user.role)) {
+    const logoutService = () => {
+      localStorage.removeItem(SERVICE_SESSION_KEY);
+      setUser(null);
+    };
+    return user.role === 'app_qlxe' ? <CarApp onLogout={logoutService} /> : <BraceletApp onLogout={logoutService} />;
+  }
 
   const displayRole = user.role === 'admin' ? 'Quản Trị Viên' : (user.role.includes('manager') ? 'Quản Lý' : 'Nhân Viên');
 
@@ -1476,8 +1509,10 @@ const AdminShiftScheduler = ({ users, roles }) => {
   );
 };
 // --- ADMIN DASHBOARD ---
-const AdminDashboard = ({ users, roles, allTasks, initialReports, onRefresh, setNotify }) => {
+const AdminDashboard = ({ users: allUsers, roles, allTasks, initialReports, onRefresh, setNotify }) => {
   const [tab, setTab] = useState('timesheet');
+  // Tài khoản ứng dụng bán hàng không phải nhân viên: chỉ hiện ở tab Nhân Sự
+  const users = allUsers.filter(u => !isServiceAppRole(u.role));
   return (
     <div>
       <div className="flex gap-4 mb-6 border-b border-slate-200 pb-1 overflow-x-auto">
@@ -1497,7 +1532,7 @@ const AdminDashboard = ({ users, roles, allTasks, initialReports, onRefresh, set
       {tab === 'timesheet' && <AdminTimesheet users={users} />}
       {tab === 'statistics' && <AdminStatistics users={users} roles={roles} />}
       {tab === 'reports' && <AdminReports allTasks={allTasks} roles={roles} users={users} />}
-      {tab === 'users' && <AdminUserManager users={users} roles={roles} onRefresh={onRefresh} setNotify={setNotify} />}
+      {tab === 'users' && <AdminUserManager users={allUsers} roles={roles} onRefresh={onRefresh} setNotify={setNotify} />}
       {tab === 'tasks' && <AdminTaskManager allTasks={allTasks} roles={roles} onRefresh={onRefresh} setNotify={setNotify} />}
       {tab === 'shifts' && <AdminShiftScheduler users={users} roles={roles} setNotify={setNotify} />}
       {tab === 'roles' && <AdminRoleManager roles={roles} allTasks={allTasks} onRefresh={onRefresh} setNotify={setNotify} />}
@@ -2365,6 +2400,9 @@ const AdminUserList = ({ users, roles, onRefresh, setNotify }) => {
                     {roles.map(r => (
                         <option key={`manager_${r.code}`} value={`manager,${r.code}`}>Quản lý - {r.name}</option>
                     ))}
+                    {Object.entries(SERVICE_APP_ROLES).map(([code, label]) => (
+                        <option key={code} value={code}>{label}</option>
+                    ))}
                 </select>
                 <p className="text-[10px] text-slate-400 mt-1 italic">
                     * Chọn khu vực để phân quyền cho nhân viên đó.
@@ -2454,7 +2492,7 @@ const AdminUserList = ({ users, roles, onRefresh, setNotify }) => {
                                 <td className="p-4">
                                     <div className="flex flex-wrap gap-1">
                                         {u.role.split(',').map(r => {
-                                            const roleName = roles.find(item => item.code === r.trim())?.name || r;
+                                            const roleName = roles.find(item => item.code === r.trim())?.name || SERVICE_APP_ROLES[r.trim()] || r;
                                             const isAdmin = r.includes('admin');
                                             const isManager = r.includes('manager');
 
