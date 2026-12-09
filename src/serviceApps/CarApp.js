@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { createStore, createInvoiceIdGenerator, createSyncService, fmtMoney, fmtDate, localIso, sameDay, uid } from './common';
 import {
-  useToast, Modal, Btn, Field, inputCls, usePasswordPrompt, BillModal, BillPaper, BillText, BillRow, BillDash, BillDots,
+  useToast, Modal, Btn, Field, inputCls, BillModal, BillPaper, BillText, BillRow, BillDash, BillDots,
   BillFooter, StatisticsTab, DetailRow, useCloudStore, CloudLoading,
 } from './ui';
 import { AppShell } from './shell';
@@ -867,31 +867,17 @@ const STAT_OPTIONS = {
 
 export default function CarApp({ onLogout, startAdmin = false, exitLabel }) {
   const [toastNode, toast] = useToast();
-  const [pwNode, askPw] = usePasswordPrompt();
-  const [admin, setAdmin] = useState(startAdmin);
+  // Cài Đặt Giá + Thống Kê chỉ dành cho tài khoản admin của web (mở từ tab Dịch Vụ)
+  const admin = startAdmin;
   const { ready, offline, rev } = useCloudStore(store, sync);
   const [tab, setTab] = useState(0);
   const [bill, setBill] = useState(null);
   const [drinks, setDrinks] = useState(false);
 
-  // Mật khẩu Admin: giống app cũ, nếu chưa cài mật khẩu thì vào thẳng
+  // Quản lý menu đồ uống: chỉ admin
   const askAdmin = async () => {
-    const saved = store.get('delete_password', '');
-    if (!saved) return true;
-    const input = await askPw('Nhập mật khẩu');
-    if (input === null) return false;
-    if (input !== saved) {
-      if (input) toast('Mật khẩu không đúng!', 'error');
-      return false;
-    }
-    return true;
-  };
-
-  const toggleAdmin = async () => {
-    if (admin) {
-      setAdmin(false);
-      if (tab > 1) setTab(0);
-    } else if (await askAdmin()) setAdmin(true);
+    if (!admin) toast('Chỉ tài khoản admin mới quản lý được menu.', 'warn');
+    return admin;
   };
 
   const tabs = useMemo(() => {
@@ -913,7 +899,7 @@ export default function CarApp({ onLogout, startAdmin = false, exitLabel }) {
       active={tab}
       setActive={(i) => { setTab(i); setDrinks(false); }}
       isAdmin={admin}
-      onToggleAdmin={toggleAdmin}
+      onToggleAdmin={undefined}
       onLogout={onLogout}
       store={store}
       backupName="qlxe"
@@ -931,7 +917,6 @@ export default function CarApp({ onLogout, startAdmin = false, exitLabel }) {
         </>
       )}
       <BillModal bill={bill} onClose={() => setBill(null)} />
-      {pwNode}
       {toastNode}
     </AppShell>
   );

@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Printer, Settings, EyeOff, LogOut, Download, Upload, EllipsisVertical } from 'lucide-react';
+import { Printer, Settings, EyeOff, LogOut, Download, Upload, EllipsisVertical, ArrowLeft } from 'lucide-react';
 import { PrinterHelp } from './ui';
 import { downloadBackup, readBackupFile } from './common';
 
@@ -40,6 +40,11 @@ export const AppShell = ({
     <div className="min-h-screen bg-slate-50 flex flex-col">
       <header className="bg-white shadow-sm sticky top-0 z-50">
         <div className="flex items-center gap-2 px-2 sm:px-4 h-14">
+          {exitLabel && (
+            <button onClick={onLogout} className="p-2 -ml-1 rounded-lg text-slate-600 hover:bg-slate-100 shrink-0" title={exitLabel}>
+              <ArrowLeft size={20} />
+            </button>
+          )}
           <h1 className="font-bold text-slate-800 truncate hidden md:block mr-2">{title}</h1>
           <nav className="flex-1 flex overflow-x-auto">
             {tabs.map((t, i) => {
@@ -78,19 +83,19 @@ export const AppShell = ({
                     </>
                   )}
                   <div className="border-t my-1" />
-                  <MenuItem icon={isAdmin ? EyeOff : Settings} label={isAdmin ? 'Thoát Admin' : 'Chế độ Admin'} onClick={() => { setMenu(false); onToggleAdmin(); }} />
+                  {onToggleAdmin && <MenuItem icon={isAdmin ? EyeOff : Settings} label={isAdmin ? 'Thoát Admin' : 'Chế độ Admin'} onClick={() => { setMenu(false); onToggleAdmin(); }} />}
                   <MenuItem icon={LogOut} label={exitLabel || "Đăng xuất"} danger onClick={() => { setMenu(false); onLogout(); }} />
                 </div>
               </>
             )}
           </div>
-          <button
+          {onToggleAdmin && <button
             onClick={onToggleAdmin}
             className={`p-2 rounded-lg ${isAdmin ? 'bg-blue-600 text-white' : 'text-slate-600 hover:bg-slate-100'}`}
             title={isAdmin ? 'Ẩn cài đặt' : 'Hiển thị cài đặt'}
           >
             {isAdmin ? <EyeOff size={20} /> : <Settings size={20} />}
-          </button>
+          </button>}
         </div>
       </header>
       {offline && (

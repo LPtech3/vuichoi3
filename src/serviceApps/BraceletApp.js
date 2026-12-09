@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { createStore, createInvoiceIdGenerator, createSyncService, fmtMoney, fmtDate, localIso, sameDay, uid } from './common';
 import {
-  useToast, Modal, Btn, Field, inputCls, usePasswordPrompt, BillModal, BillPaper, BillText, BillRow, BillDash, BillDots,
+  useToast, Modal, Btn, Field, inputCls, BillModal, BillPaper, BillText, BillRow, BillDash, BillDots,
   BillFooter, StatisticsTab, DetailRow, useCloudStore, CloudLoading,
 } from './ui';
 import { AppShell } from './shell';
@@ -533,30 +533,13 @@ const STAT_OPTIONS = {
 
 export default function BraceletApp({ onLogout, startAdmin = false, exitLabel }) {
   const [toastNode, toast] = useToast();
-  const [pwNode, askPw] = usePasswordPrompt();
-  const [admin, setAdmin] = useState(startAdmin);
+  // Cài Đặt Giá + Thống Kê chỉ dành cho tài khoản admin của web (mở từ tab Dịch Vụ)
+  const admin = startAdmin;
   const { ready, offline, rev } = useCloudStore(store, sync);
   const [tab, setTab] = useState(0);
   const [bill, setBill] = useState(null);
   const [creating, setCreating] = useState(false);
   const [listKey, setListKey] = useState(0);
-
-  // Giống app cũ: chưa cài mật khẩu thì mật khẩu Admin mặc định là 123456
-  const toggleAdmin = async () => {
-    if (admin) {
-      setAdmin(false);
-      setTab(0);
-      return;
-    }
-    const saved = store.get('delete_password', '');
-    const adminPw = saved || '123456';
-    const input = await askPw('Nhập mật khẩu Admin');
-    if (input === null) return;
-    if (input === adminPw) {
-      setAdmin(true);
-      setTab(0);
-    } else toast('Mật khẩu không đúng', 'error');
-  };
 
   const tabs = useMemo(() => {
     const base = [{ label: 'Hóa Đơn', icon: Receipt }];
@@ -574,7 +557,7 @@ export default function BraceletApp({ onLogout, startAdmin = false, exitLabel })
       active={tab}
       setActive={(i) => { setTab(i); setCreating(false); }}
       isAdmin={admin}
-      onToggleAdmin={toggleAdmin}
+      onToggleAdmin={undefined}
       onLogout={onLogout}
       store={store}
       backupName="qlvongtay"
@@ -596,7 +579,6 @@ export default function BraceletApp({ onLogout, startAdmin = false, exitLabel })
         </>
       )}
       <BillModal bill={bill} onClose={() => setBill(null)} />
-      {pwNode}
       {toastNode}
     </AppShell>
   );

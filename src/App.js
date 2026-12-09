@@ -10,7 +10,7 @@ import {
   Users, ListTodo, MapPin, Briefcase,
   CalendarClock, AlertTriangle, AlertCircle,
   Edit3, Key, Save, BarChart3, TrendingUp, DollarSign, Calendar, Filter, ChevronRight,
-  Eye, EyeOff, UserCog, Layers, Settings, CarFront // <--- Thêm vào đây
+  Eye, EyeOff, UserCog, Layers, CarFront // <--- Thêm vào đây
 } from 'lucide-react';
 
 // --- STYLES ---
@@ -199,8 +199,8 @@ export default function App() {
   // --- STATE MỚI: CHẾ ĐỘ QUẢN LÝ ---
   // false: Xem checklist chấm công (mặc định)
   // true: Xem dashboard quản lý
-  const [isManagerMode, setManagerMode] = useState(false);
   const [openApp, setOpenApp] = useState(null); // app bán hàng đang mở (app_qlxe / app_qlvongtay)
+  const [staffTab, setStaffTab] = useState(null); // tab đang chọn của tài khoản không phải admin
 
   // Máy đang nhớ đăng nhập app: hỏi lại máy chủ khi mở web và khi quay lại tab.
   // Tài khoản đã bị xóa hoặc không còn tick app -> tự đăng xuất.
@@ -259,10 +259,10 @@ export default function App() {
       const appRoles = appRolesOf(data.role);
       data = { ...data, role: workRoleOf(data.role), appRoles };
       setOpenApp(null);
+      setStaffTab(null);
       setUser(data);
 
       // Reset chế độ manager mỗi khi đăng nhập lại
-      setManagerMode(false);
 
       if (data.role === 'admin') {
          fetchAllDataAdmin();
@@ -272,6 +272,7 @@ export default function App() {
       } else {
          fetchTasksConfig(data.role);
          fetchTodayReport(data.role);
+         supabase.from('job_roles').select('*').order('created_at').then(({ data: r }) => setRolesList(r || []));
       }
     } catch (err) {
       showNotify(setNotification, err.message, "error");
@@ -422,17 +423,6 @@ export default function App() {
             </div>
 
             <div className="flex items-center gap-2">
-                {/* --- NÚT BÁNH RĂNG (CHỈ HIỆN CHO MANAGER) --- */}
-                {user.role.includes('manager') && (
-                    <button
-                        onClick={() => setManagerMode(!isManagerMode)}
-                        className={`p-2 rounded-lg transition-all ${isManagerMode ? 'bg-blue-600 text-white shadow-md' : 'text-slate-400 hover:bg-slate-100 hover:text-blue-600'}`}
-                        title="Chuyển chế độ Quản lý / Chấm công"
-                    >
-                        <Settings size={20} />
-                    </button>
-                )}
-
                 <button className="lg:hidden p-2 text-slate-500" onClick={() => setSidebarOpen(!isSidebarOpen)}>
                   {isSidebarOpen ? <X /> : <Menu />}
                 </button>
@@ -441,17 +431,12 @@ export default function App() {
 
           <div className={`absolute lg:static w-full bg-white border-b lg:border-none border-slate-200 p-4 transition-all duration-300 z-30 ${isSidebarOpen ? 'top-20 opacity-100 visible shadow-xl' : 'top-[-400px] opacity-0 invisible lg:opacity-100 lg:visible'}`}>
              <div className="mt-4 space-y-2">
-                {(user.appRoles || []).map(a => (
-                  <button key={a} onClick={() => { setOpenApp(a); setSidebarOpen(false); }} className="w-full flex items-center gap-3 p-3 rounded-xl text-blue-700 bg-blue-50 hover:bg-blue-100 transition-all font-bold">
-                    <CarFront size={18} /> {SERVICE_APP_ROLES[a]}
-                  </button>
-                ))}
                 <button onClick={() => setShowChangePass(true)} className="w-full flex items-center gap-3 p-3 rounded-xl text-slate-600 hover:bg-slate-50 transition-all font-medium">
                    <Key size={18} /> Đổi mật khẩu
                 </button>
              </div>
              <div className="mt-auto pt-4 lg:absolute lg:bottom-0 lg:w-full lg:left-0 lg:p-4 border-t border-slate-100">
-                <button onClick={() => { setUser(null); setOpenApp(null); setChecklistData({}); }} className="w-full flex items-center justify-center gap-2 p-3 rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 transition-all font-medium">
+                <button onClick={() => { setUser(null); setOpenApp(null); setStaffTab(null); setChecklistData({}); }} className="w-full flex items-center justify-center gap-2 p-3 rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 transition-all font-medium">
                   <LogOut size={18} /> Đăng xuất
                 </button>
              </div>
@@ -460,17 +445,6 @@ export default function App() {
 
         <main className="flex-1 bg-slate-50/50 p-4 lg:p-8 overflow-y-auto">
           <div className="max-w-6xl mx-auto">
-            {/* Tab app bán hàng cho nhân viên được tick quyền */}
-            {user.role !== 'admin' && (user.appRoles || []).length > 0 && (
-              <div className="flex gap-2 mb-4">
-                {user.appRoles.map(a => (
-                  <button key={a} onClick={() => setOpenApp(a)} className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-blue-600 text-white font-bold shadow hover:bg-blue-700">
-                    <CarFront size={18} /> {SERVICE_APP_ROLES[a]}
-                  </button>
-                ))}
-              </div>
-            )}
-            {/* --- LOGIC HIỂN THỊ DASHBOARD --- */}
             {user.role === 'admin' ? (
               // Admin: Luôn hiện AdminDashboard
               <AdminDashboard
@@ -481,27 +455,78 @@ export default function App() {
                 onRefresh={fetchAllDataAdmin}
                 setNotify={(m, t) => showNotify(setNotification, m, t)}
               />
-            ) : (user.role.includes('manager') && isManagerMode) ? (
-              // Manager + Đang bật chế độ Manager: Hiện Dashboard Quản lý
-              <ManagerDashboard
-                 users={usersList}
-                 roles={rolesList}
-                 allTasks={tasksConfig}
-                 initialReports={checklistData}
-                 onRefresh={fetchAllDataManager}
-                 setNotify={(m, t) => showNotify(setNotification, m, t)}
-                 currentUser={user}  // ← THÊM DÒNG NÀY
-              />
-            ) : (
-              // Mặc định (Staff hoặc Manager tắt chế độ quản lý): Hiện Checklist chấm công
-              <StaffDashboard
-                user={user}
-                tasks={tasksConfig}
-                checklistData={checklistData}
-                onUpdateLocal={setChecklistData}
-                setNotify={(m, t) => showNotify(setNotification, m, t)}
-              />
-            )}
+            ) : (() => {
+              // Tài khoản không phải admin: thanh tab chung gồm khu vực làm việc, quản lý (nếu là manager), app bán hàng
+              const notify = (m, t) => showNotify(setNotification, m, t);
+              const isManager = splitRoles(user.role).some(r => r.toLowerCase().includes('manager'));
+              const areas = splitRoles(user.role).filter(r => !r.toLowerCase().includes('manager'));
+              const areaName = (code) => rolesList.find(r => r.code === code)?.name || code.toUpperCase();
+              const tabs = [
+                ...areas.map(code => ({ id: `role:${code}`, icon: Layers, label: areaName(code) })),
+                ...(isManager ? [
+                  { id: 'mgr:shift', icon: Calendar, label: 'Sắp Lịch' },
+                  { id: 'mgr:assignment', icon: Briefcase, label: 'Phân Công' },
+                  { id: 'mgr:reports', icon: LayoutDashboard, label: 'Tiến Độ' },
+                  { id: 'mgr:timesheet', icon: CalendarClock, label: 'Giám Sát' },
+                ] : []),
+                ...(user.appRoles || []).map(a => ({ id: `app:${a}`, icon: a === 'app_qlxe' ? CarFront : ShieldCheck, label: SERVICE_APP_ROLES[a] })),
+              ];
+              const current = tabs.find(t => t.id === staffTab) || tabs.find(t => !t.id.startsWith('app:')) || tabs[0];
+              const pick = (t) => {
+                if (t.id.startsWith('app:')) return setOpenApp(t.id.slice(4)); // mở app toàn màn hình
+                setStaffTab(t.id);
+                window.scrollTo(0, 0);
+              };
+              const showBar = tabs.length > 1;
+              return (
+                <div className={showBar ? 'admin-bottom-pad' : ''}>
+                  {showBar && (
+                    <>
+                      {/* Máy tính: tab ở trên */}
+                      <div className="hidden lg:flex flex-wrap gap-x-1 mb-6 border-b border-slate-200">
+                        {tabs.map(t => (
+                          <button key={t.id} onClick={() => pick(t)} className={`flex items-center gap-2 px-3 py-3 font-bold text-sm whitespace-nowrap transition-all border-b-2 ${current && current.id === t.id ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'}`}><t.icon size={18}/> {t.label}</button>
+                        ))}
+                      </div>
+                      {/* Điện thoại: tên tab ở trên, thanh tab cố định cuối trang, trượt ngang */}
+                      <h2 className="lg:hidden font-bold text-lg text-slate-800 mb-4">{current?.label}</h2>
+                      <nav className="lg:hidden fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t border-slate-200 bg-white shadow-[0_-2px_8px_rgba(0,0,0,0.05)]" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+                        {tabs.map(t => (
+                          <button key={t.id} onClick={() => pick(t)} className={`flex min-w-[76px] flex-auto shrink-0 flex-col items-center gap-0.5 px-2 py-2 text-[11px] font-semibold whitespace-nowrap ${current && current.id === t.id ? 'text-blue-600' : 'text-slate-500'}`}>
+                            <t.icon size={20}/> {t.label}
+                          </button>
+                        ))}
+                      </nav>
+                    </>
+                  )}
+                  {current && current.id.startsWith('mgr:') ? (
+                    <ManagerDashboard
+                      users={usersList}
+                      roles={rolesList}
+                      allTasks={tasksConfig}
+                      initialReports={checklistData}
+                      onRefresh={fetchAllDataManager}
+                      setNotify={notify}
+                      currentUser={user}
+                      tab={current.id.slice(4)}
+                    />
+                  ) : current && current.id.startsWith('role:') ? (
+                    <StaffDashboard
+                      key={current.id}
+                      user={user}
+                      tasks={tasksConfig}
+                      checklistData={checklistData}
+                      onUpdateLocal={setChecklistData}
+                      setNotify={notify}
+                      role={current.id.slice(5)}
+                      roleName={current.label}
+                    />
+                  ) : (
+                    <StaffDashboard user={user} tasks={tasksConfig} checklistData={checklistData} onUpdateLocal={setChecklistData} setNotify={notify} />
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </main>
       </div>
@@ -543,7 +568,7 @@ const ModernLogin = ({ loginForm, setLoginForm, handleLogin, notification, loadi
 // ==========================================
 // STAFF COMPONENTS (MULTI-ROLE & IMAGE COMPRESSION)
 // ==========================================
-const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }) => {
+const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify, role, roleName }) => {
     // --- SỬA: Lọc bỏ 'manager' khỏi danh sách hiển thị Tabs ---
     const allRoles = user.role.split(',').map(r => r.trim());
 
@@ -554,7 +579,8 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
     // còn bình thường sẽ ưu tiên workRoles)
     const displayRoles = workRoles.length > 0 ? workRoles : allRoles;
 
-    const [activeRole, setActiveRole] = useState(displayRoles[0]);
+    const [activeRoleState, setActiveRole] = useState(displayRoles[0]);
+    const activeRole = role || activeRoleState; // khu vực do thanh tab chung chọn
 
     // Switch role logic
     // TRONG StaffDashboard
@@ -662,7 +688,7 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
     return (
       <div className="space-y-6">
         {/* Chỉ hiện Tabs nếu có nhiều hơn 1 công việc thực tế */}
-        {displayRoles.length > 1 && (
+        {!role && displayRoles.length > 1 && (
             <div className="flex bg-white rounded-xl shadow-sm border border-slate-200 p-1">
                 {displayRoles.map(r => (
                     <button
@@ -678,7 +704,7 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
 
         <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
            <div className="flex justify-between items-end mb-2">
-              <span className="font-bold text-slate-700">Tiến độ ({activeRole})</span>
+              <span className="font-bold text-slate-700">Tiến độ ({roleName || activeRole})</span>
               <span className="text-blue-600 font-bold text-lg">{progressPercent}%</span>
            </div>
            <div className="w-full bg-slate-100 rounded-full h-2.5">
@@ -964,8 +990,9 @@ const AdminHistoryLog = ({ users, roles }) => {
 // ==========================================
 // --- MANAGER DASHBOARD (ĐÃ Cập nhật thêm tab Tiến độ)
 // ==========================================
-const ManagerDashboard = ({ users, roles, allTasks, initialReports, onRefresh, setNotify, currentUser }) => {
-  const [activeTab, setActiveTab] = useState('shift');
+const ManagerDashboard = ({ users, roles, allTasks, initialReports, onRefresh, setNotify, currentUser, tab }) => {
+  const [activeTabState, setActiveTab] = useState('shift');
+  const activeTab = tab || activeTabState; // tab do thanh tab chung điều khiển
 
   // ===== FILTER LOGIC DÙNG CHUNG CHO TẤT CẢ TAB =====
   const managedUserIds = currentUser?.managed_users
@@ -1020,7 +1047,8 @@ const ManagerDashboard = ({ users, roles, allTasks, initialReports, onRefresh, s
         </div>
       )}
 
-      {/* --- THANH ĐIỀU HƯỚNG TABS --- */}
+      {/* --- THANH ĐIỀU HƯỚNG TABS (ẩn khi dùng thanh tab chung) --- */}
+      {!tab && (
       <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-wrap gap-2">
         <button
           onClick={() => setActiveTab('shift')}
@@ -1058,6 +1086,7 @@ const ManagerDashboard = ({ users, roles, allTasks, initialReports, onRefresh, s
           <CalendarClock size={18} /> Giám Sát
         </button>
       </div>
+      )}
 
       {/* --- Nội dung TABS (TRUYỀN DỮ LIỆU ĐÃ LỌC) --- */}
       <div className="min-h-[500px]">
@@ -1563,7 +1592,7 @@ const AdminDashboard = ({ users: allUsers, roles, allTasks, initialReports, onRe
       </div>
       <nav className="lg:hidden fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t border-slate-200 bg-white shadow-[0_-2px_8px_rgba(0,0,0,0.05)]" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
         {ADMIN_TABS.map(t => (
-           <button key={t.id} onClick={() => { setTab(t.id); window.scrollTo(0, 0); }} className={`flex min-w-[76px] flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold whitespace-nowrap ${tab === t.id ? 'text-blue-600' : 'text-slate-500'}`}>
+           <button key={t.id} onClick={() => { setTab(t.id); window.scrollTo(0, 0); }} className={`flex min-w-[76px] flex-auto shrink-0 flex-col items-center gap-0.5 px-2 py-2 text-[11px] font-semibold whitespace-nowrap ${tab === t.id ? 'text-blue-600' : 'text-slate-500'}`}>
              <t.icon size={20}/> {t.label}
            </button>
         ))}
