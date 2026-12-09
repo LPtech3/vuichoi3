@@ -6,7 +6,7 @@ import AdminServices from './serviceApps/AdminServices';
 import {
   User, Lock, LogOut, RefreshCcw, Trash2,
   CheckCircle2, Clock, Send, Loader2,
-  LayoutDashboard, Menu, X, ShieldCheck,
+  LayoutDashboard, Menu, X, ShieldCheck, Plus,
   Users, ListTodo, MapPin, Briefcase,
   CalendarClock, AlertTriangle, AlertCircle,
   Edit3, Key, Save, BarChart3, TrendingUp, DollarSign, Calendar, Filter, ChevronRight,
@@ -2979,8 +2979,12 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
     managed_users: []   // ← THÊM
   });
   const [showPass, setShowPass] = useState(false);
+  const [formOpen, setFormOpen] = useState(false); // khung Thêm / Sửa nhân viên
+  const openForm = (u) => { setEditingUser(u); setFormOpen(true); };
+  const closeForm = () => { setFormOpen(false); setEditingUser(null); };
 
   useEffect(() => {
+     if (!formOpen) return;
      if(editingUser) {
         const roleArray = editingUser.role.split(',').map(r => r.trim());
         const managedRoleArray = editingUser.managed_roles
@@ -3010,7 +3014,15 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
           managed_users: []
         });
      }
-  }, [editingUser]);
+  }, [editingUser, formOpen]);
+
+  // Esc để đóng khung
+  useEffect(() => {
+    if (!formOpen) return undefined;
+    const onKey = (e) => { if (e.key === 'Escape') closeForm(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [formOpen]);
 
   const handleRoleChange = (roleCode) => {
       setFormData(prev => {
@@ -3066,14 +3078,14 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
     if (editingUser) {
         const { error } = await supabase.from('app_users').update(payload).eq('id', editingUser.id);
         if(error) setNotify("Lỗi cập nhật: " + error.message, "error");
-        else { setNotify("Đã cập nhật nhân viên"); setEditingUser(null); onRefresh(); }
+        else { setNotify("Đã cập nhật nhân viên"); closeForm(); onRefresh(); }
     } else {
         const { error } = await supabase.from('app_users').insert({
           username: formData.username,
           ...payload
         });
         if(error) setNotify("Lỗi thêm: " + error.message, "error");
-        else { setNotify("Đã thêm nhân viên"); onRefresh(); }
+        else { setNotify("Đã thêm nhân viên"); closeForm(); onRefresh(); }
     }
   };
 
@@ -3085,9 +3097,21 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
   };
 
   return (
-    <div className="space-y-6">
-      <div className={`p-5 rounded-xl border border-slate-200 transition-colors ${editingUser ? 'bg-orange-50 border-orange-200' : 'bg-white'}`}>
-         <h3 className="font-bold text-slate-700 mb-4">{editingUser ? 'Sửa Thông Tin Nhân Viên' : 'Thêm Nhân Viên Mới'}</h3>
+    <div className="space-y-4">
+      <div className="flex items-center justify-between gap-3">
+         <p className="text-sm text-slate-500">{users.length} tài khoản</p>
+         <button onClick={() => openForm(null)} className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow">
+             <Plus size={18}/> Thêm nhân viên
+         </button>
+      </div>
+
+      {formOpen && (
+      <div className="fixed inset-0 z-[100] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" onMouseDown={closeForm}>
+      <div onMouseDown={e => e.stopPropagation()} className={`w-full sm:max-w-3xl max-h-[92vh] overflow-y-auto p-5 rounded-t-2xl sm:rounded-2xl shadow-2xl ${editingUser ? 'bg-orange-50' : 'bg-white'}`}>
+         <div className="flex items-center justify-between mb-4">
+           <h3 className="font-bold text-lg text-slate-700">{editingUser ? `Sửa: ${editingUser.name}` : 'Thêm Nhân Viên Mới'}</h3>
+           <button onClick={closeForm} className="p-2 -mr-2 rounded-full text-slate-400 hover:bg-slate-200 hover:text-slate-600" title="Đóng"><X size={20}/></button>
+         </div>
 
          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
              {/* CỘT TRÁI: Username, Password, Name */}
@@ -3223,12 +3247,14 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
 
          {/* Buttons */}
          <div className="flex gap-3 mt-4 justify-end">
-             {editingUser && <button onClick={() => setEditingUser(null)} className="px-4 py-2 text-slate-500 font-bold hover:bg-slate-200 rounded">Hủy</button>}
+             <button onClick={closeForm} className="px-4 py-2 text-slate-500 font-bold hover:bg-slate-200 rounded">Hủy</button>
              <button onClick={handleSubmit} className={`px-6 py-2 text-white font-bold rounded shadow-lg ${editingUser ? 'bg-orange-600 hover:bg-orange-700' : 'bg-blue-600 hover:bg-blue-700'}`}>
                  {editingUser ? 'Lưu Thay Đổi' : 'Thêm Mới'}
              </button>
          </div>
       </div>
+      </div>
+      )}
 
       {/* BẢNG HIỂN THỊ USERS (Giữ nguyên code cũ, chỉ thêm hiển thị managed info) */}
       <div className="bg-white rounded-xl shadow border border-slate-200 overflow-hidden">
@@ -3287,7 +3313,7 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
                         )}
                      </td>
                      <td className="p-4 text-right flex justify-end gap-2">
-                        <button onClick={() => setEditingUser(u)} className="p-2 text-blue-600 hover:bg-blue-50 rounded"><Edit3 size={18}/></button>
+                        <button onClick={() => openForm(u)} className="p-2 text-blue-600 hover:bg-blue-50 rounded"><Edit3 size={18}/></button>
                         <button onClick={() => handleDelete(u.id)} className="p-2 text-red-600 hover:bg-red-50 rounded"><Trash2 size={18}/></button>
                      </td>
                   </tr>
