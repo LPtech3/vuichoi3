@@ -2174,10 +2174,9 @@ const EditLine = ({ e }) => {
     : e.action === 'delete' ? `Xóa ${KIND_LABEL[e.kind]} ${fmtHHMM(e.old_time)}`
     : `Sửa ${KIND_LABEL[e.kind]} ${fmtHHMM(e.old_time)} → ${fmtHHMM(e.new_time)}`;
   return (
-    <div className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-2 py-1">
-      <span className="font-bold">✎ {what}</span>
-      <span className="text-amber-700"> · {e.admin_name || 'Admin'} lúc {fmtHHMM(e.at)} {new Date(e.at).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}</span>
-      <div className="text-amber-900">Ghi chú: {e.note}</div>
+    <div className="text-xs bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 leading-snug">
+      <div className="text-amber-900"><span className="font-bold">✎ {what}</span> <span className="text-amber-700">· {e.admin_name || 'Admin'}, {fmtHHMM(e.at)} {new Date(e.at).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}</span></div>
+      <div className="text-amber-800 italic">“{e.note}”</div>
     </div>
   );
 };
@@ -2274,14 +2273,105 @@ const ShiftEditor = ({ shift, staff, day, onClose, onSaved, setNotify }) => {
   );
 };
 
+const dayTitle = (day) => {
+  const d = new Date(`${day}T00:00:00`);
+  const wd = d.toLocaleDateString('vi-VN', { weekday: 'long' });
+  const [, m, dd] = day.split('-');
+  return `${wd.charAt(0).toUpperCase()}${wd.slice(1)}, ${dd}/${m}`;
+};
+const lastDayOfMonth = (ym) => {
+  const [y, m] = ym.split('-').map(Number);
+  return `${ym}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
+};
+
+// Một ô giờ vào / ra: giờ + nút xem bản đồ
+const TimePart = ({ log, kind, live }) => {
+  if (!log) {
+    return <span className={`font-bold whitespace-nowrap ${live ? 'text-emerald-600' : 'text-rose-600'}`}>{live ? 'đang làm' : kind === 'check_in' ? 'thiếu vào' : 'thiếu ra'}</span>;
+  }
+  return (
+    <span className="inline-flex items-center gap-0.5">
+      <span className="font-mono font-bold text-slate-800">{fmtHHMM(log.log_time)}</span>
+      {log.lat ? (
+        <a href={`https://maps.google.com/?q=${log.lat},${log.lng}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="p-0.5 text-blue-500 hover:text-blue-700" title="Xem vị trí">
+          <MapPin size={13} />
+        </a>
+      ) : (
+        <span className="text-[10px] text-slate-400 ml-0.5" title="Không có GPS (admin nhập tay)">✎</span>
+      )}
+    </span>
+  );
+};
+
+// Một nhân viên trong 1 ngày: các ca + lịch sử sửa ngay dưới
+const StaffDayRow = ({ card, isToday, editMode, onEdit, onAdd }) => {
+  const { staff, shifts, myEdits, orphan, total } = card;
+  const hasMissing = shifts.some((s) => !s.in || (!s.out && !isToday));
+  return (
+    <div className="px-4 py-3">
+      <div className="flex items-center gap-2">
+        <div className="w-8 h-8 rounded-full bg-blue-100 text-blue-700 font-bold flex items-center justify-center text-sm shrink-0">{(staff.name || '?').charAt(0).toUpperCase()}</div>
+        <div className="font-bold text-slate-800 truncate">{staff.name}</div>
+        {hasMissing && <span className="px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 text-[10px] font-bold uppercase">Thiếu giờ</span>}
+        <div className="ml-auto text-right shrink-0">
+          <span className="font-bold text-blue-600">{total > 0 ? fmtDur(total) : '—'}</span>
+          <span className="text-xs text-slate-400"> · {shifts.length} ca</span>
+        </div>
+      </div>
+      <div className="mt-2 grid gap-2 md:grid-cols-2 2xl:grid-cols-3 sm:pl-10">
+        {shifts.map((s, i) => {
+          const live = isToday && s.in && !s.out;
+          const bad = !s.in || (!s.out && !isToday);
+          const ids = new Set([s.in, s.out].filter(Boolean).map((x) => String(x.id)));
+          const hist = myEdits.filter((e) => ids.has(String(e.log_id)));
+          return (
+            <div key={i} className={`rounded-xl border text-sm ${bad ? 'border-rose-200 bg-rose-50' : live ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}>
+              <div className="flex items-center gap-2 px-3 py-2">
+                <span className="text-[10px] font-bold uppercase text-slate-400 w-8 shrink-0">Ca {i + 1}</span>
+                <TimePart log={s.in} kind="check_in" />
+                <span className="text-slate-400">→</span>
+                <TimePart log={s.out} kind="check_out" live={live} />
+                {s.in && s.out && <span className="text-xs text-slate-500 ml-1">{fmtDur(shiftMinutes(s))}</span>}
+                {editMode && (
+                  <button onClick={() => onEdit(s)} className="ml-auto flex items-center gap-1 px-2 py-1 rounded-lg text-xs font-bold text-blue-600 bg-white border border-blue-200 hover:bg-blue-50">
+                    <Edit3 size={12} /> Sửa
+                  </button>
+                )}
+              </div>
+              {hist.length > 0 && <div className="px-2 pb-2 space-y-1">{hist.map((e) => <EditLine key={e.id} e={e} />)}</div>}
+            </div>
+          );
+        })}
+      </div>
+      {orphan.length > 0 && (
+        <div className="mt-2 sm:pl-10 space-y-1">
+          <div className="text-[10px] font-bold uppercase text-slate-400">Giờ đã bị xóa</div>
+          {orphan.map((e) => <EditLine key={e.id} e={e} />)}
+        </div>
+      )}
+      {editMode && (
+        <button onClick={onAdd} className="mt-2 sm:ml-10 flex items-center gap-1 px-3 py-1.5 rounded-lg border border-dashed border-blue-300 text-blue-600 text-xs font-bold hover:bg-blue-50">
+          <Plus size={14} /> Thêm ca cho {staff.name}
+        </button>
+      )}
+    </div>
+  );
+};
+
 const AdminTimesheet = ({ users, canEdit = false, setNotify = () => {} }) => {
+  const [mode, setMode] = useState('day'); // 'day' | 'month'
   const [viewDate, setViewDate] = useState(getTodayISO());
+  const [viewMonth, setViewMonth] = useState(getTodayISO().slice(0, 7));
+  const [staffFilter, setStaffFilter] = useState('');
   const [logs, setLogs] = useState([]);
   const [edits, setEdits] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [editing, setEditing] = useState(null); // { staff, shift|null }
-  const [addFor, setAddFor] = useState('');
+  const [editMode, setEditMode] = useState(false);
+  const [editing, setEditing] = useState(null); // { staff, shift|null, day }
   const [reload, setReload] = useState(0);
+
+  const from = mode === 'day' ? viewDate : `${viewMonth}-01`;
+  const to = mode === 'day' ? viewDate : lastDayOfMonth(viewMonth);
 
   useEffect(() => {
     let alive = true;
@@ -2289,8 +2379,8 @@ const AdminTimesheet = ({ users, canEdit = false, setNotify = () => {} }) => {
       setLoading(true);
       try {
         const [l, e] = await Promise.all([
-          supabase.from('time_logs').select('*, app_users(name, role)').eq('report_date', viewDate).order('log_time', { ascending: true }),
-          supabase.from('time_log_edits').select('*').eq('report_date', viewDate).order('at', { ascending: true }),
+          supabase.from('time_logs').select('*, app_users(name, role)').gte('report_date', from).lte('report_date', to).order('log_time', { ascending: true }).limit(5000),
+          supabase.from('time_log_edits').select('*').gte('report_date', from).lte('report_date', to).order('at', { ascending: true }).limit(5000),
         ]);
         if (l.error) throw l.error;
         if (!alive) return;
@@ -2300,113 +2390,131 @@ const AdminTimesheet = ({ users, canEdit = false, setNotify = () => {} }) => {
     };
     fetchLogs();
     return () => { alive = false; };
-  }, [viewDate, reload]);
+  }, [from, to, reload]);
 
+  const today = getTodayISO();
   const visibleIds = new Set(users.map((u) => u.id));
-  const staffIds = [...new Set([...logs.map((l) => l.user_id), ...edits.map((e) => e.staff_id)])].filter((id) => visibleIds.has(id));
-  const cards = staffIds.map((id) => {
-    const staff = users.find((u) => u.id === id) || { id, name: (logs.find((l) => l.user_id === id) || {}).app_users?.name || 'Không rõ' };
-    const shifts = pairShifts(logs.filter((l) => l.user_id === id));
-    const myEdits = edits.filter((e) => e.staff_id === id);
-    const used = new Set();
-    shifts.forEach((s) => { [s.in, s.out].forEach((x) => x && used.add(String(x.id))); });
-    return {
-      staff,
-      shifts,
-      myEdits,
-      orphan: myEdits.filter((e) => !used.has(String(e.log_id))),
-      total: shifts.reduce((t, s) => t + shiftMinutes(s), 0),
-    };
-  }).sort((a, b) => a.staff.name.localeCompare(b.staff.name));
-  const isToday = viewDate === getTodayISO();
+  const okStaff = (id) => visibleIds.has(id) && (!staffFilter || id === staffFilter);
   const addable = users.filter((u) => u.role !== 'admin' && !isServiceAppRole(u.role));
 
-  const timeCell = (log, kind) => {
-    if (!log) return <span className="text-rose-600 font-bold text-sm">{kind === 'check_out' && isToday ? 'Đang làm' : `Thiếu ${KIND_LABEL[kind]}`}</span>;
-    return (
-      <span className="inline-flex items-center gap-1">
-        <span className="font-mono font-bold text-slate-800">{fmtHHMM(log.log_time)}</span>
-        {log.lat ? (
-          <a href={`https://maps.google.com/?q=${log.lat},${log.lng}`} target="_blank" rel="noreferrer" className="text-blue-600" title="Xem vị trí trên bản đồ"><MapPin size={14} /></a>
-        ) : <span className="text-[10px] text-slate-400">(không GPS)</span>}
-      </span>
-    );
-  };
+  // Gom theo ngày -> theo nhân viên
+  const days = mode === 'day'
+    ? [viewDate]
+    : [...new Set([...logs.map((l) => l.report_date), ...edits.map((e) => e.report_date)])].sort().reverse();
+  const groups = days.map((day) => {
+    const dLogs = logs.filter((l) => l.report_date === day && okStaff(l.user_id));
+    const dEdits = edits.filter((e) => e.report_date === day && okStaff(e.staff_id));
+    const ids = [...new Set([...dLogs.map((l) => l.user_id), ...dEdits.map((e) => e.staff_id)])];
+    const cards = ids.map((id) => {
+      const staff = users.find((u) => u.id === id) || { id, name: (dLogs.find((l) => l.user_id === id) || {}).app_users?.name || 'Không rõ' };
+      const shifts = pairShifts(dLogs.filter((l) => l.user_id === id));
+      const myEdits = dEdits.filter((e) => e.staff_id === id);
+      const used = new Set();
+      shifts.forEach((s) => [s.in, s.out].forEach((x) => x && used.add(String(x.id))));
+      return { staff, shifts, myEdits, orphan: myEdits.filter((e) => !used.has(String(e.log_id))), total: shifts.reduce((t, s) => t + shiftMinutes(s), 0) };
+    }).sort((a, b) => a.staff.name.localeCompare(b.staff.name));
+    return { day, cards, total: cards.reduce((t, c) => t + c.total, 0) };
+  }).filter((g) => mode === 'day' || g.cards.length);
+
+  const allCards = groups.flatMap((g) => g.cards.map((c) => ({ ...c, day: g.day })));
+  const sumTotal = groups.reduce((t, g) => t + g.total, 0);
+  const sumShifts = allCards.reduce((t, c) => t + c.shifts.length, 0);
+  const sumMissing = allCards.reduce((t, c) => t + c.shifts.filter((s) => !s.in || (!s.out && c.day !== today)).length, 0);
+
+  const seg = (v, label) => (
+    <button onClick={() => setMode(v)} className={`flex-1 sm:flex-none px-4 py-1.5 rounded-lg text-sm font-bold transition-colors ${mode === v ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>{label}</button>
+  );
 
   return (
     <div className="space-y-4">
-      <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center gap-3">
-        <span className="text-slate-500 font-bold text-sm">Xem ngày:</span>
-        <VNDateInput type="date" value={viewDate} onChange={(e) => e.target.value && setViewDate(e.target.value)} className="border rounded-lg px-3 py-1.5 text-sm font-bold" />
-        {loading && <span className="text-blue-600 text-xs font-bold animate-pulse">Đang tải...</span>}
-        {canEdit && (
-          <div className="flex items-center gap-2 sm:ml-auto w-full sm:w-auto">
-            <select value={addFor} onChange={(e) => setAddFor(e.target.value)} className="border rounded-lg px-2 py-1.5 text-sm flex-1 sm:flex-none bg-white">
-              <option value="">Chọn nhân viên quên chấm công...</option>
-              {addable.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-            </select>
-            <button disabled={!addFor} onClick={() => setEditing({ staff: users.find((u) => u.id === addFor), shift: null })} className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 text-white text-sm font-bold rounded-lg disabled:opacity-40">
-              <Plus size={16} /> Thêm ca
+      {/* Bộ lọc */}
+      <div className="bg-white p-3 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex w-full sm:w-auto bg-slate-100 p-1 rounded-xl">
+            {seg('day', 'Theo ngày')}
+            {seg('month', 'Theo tháng')}
+          </div>
+          {mode === 'day'
+            ? <VNDateInput type="date" value={viewDate} onChange={(e) => e.target.value && setViewDate(e.target.value)} className="flex-1 sm:flex-none border rounded-xl px-3 py-2 text-sm font-bold text-slate-700 bg-white" />
+            : <VNDateInput type="month" value={viewMonth} onChange={(e) => e.target.value && setViewMonth(e.target.value)} className="flex-1 sm:flex-none border rounded-xl px-3 py-2 text-sm font-bold text-slate-700 bg-white" />}
+          <select value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} className="flex-1 sm:flex-none min-w-0 border rounded-xl px-3 py-2 text-sm bg-white">
+            <option value="">Tất cả nhân viên</option>
+            {addable.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+          </select>
+          {canEdit && (
+            <button
+              onClick={() => setEditMode((v) => !v)}
+              className={`w-full sm:w-auto sm:ml-auto flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-sm font-bold transition-colors ${editMode ? 'bg-amber-500 text-white hover:bg-amber-600' : 'bg-slate-800 text-white hover:bg-slate-900'}`}
+            >
+              {editMode ? <><CheckCircle2 size={16} /> Xong</> : <><Edit3 size={16} /> Chỉnh sửa</>}
             </button>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-slate-500">
+          <span><b className="text-slate-800">{sumShifts}</b> ca</span>
+          <span>Tổng <b className="text-blue-600">{fmtDur(sumTotal)}</b></span>
+          {sumMissing > 0 && <span className="text-rose-600 font-bold">{sumMissing} ca thiếu giờ</span>}
+          {loading && <span className="text-blue-600 text-xs font-bold animate-pulse">Đang tải...</span>}
+        </div>
+        {editMode && (
+          <div className="text-xs bg-amber-50 border border-amber-200 text-amber-800 rounded-xl px-3 py-2">
+            Đang chỉnh sửa: bấm <b>Sửa</b> ở từng ca, hoặc <b>Thêm ca</b> cho người quên chấm công. Mỗi lần sửa phải ghi chú và được lưu lịch sử ngay dưới ca.
           </div>
         )}
       </div>
 
-      {cards.length === 0 && !loading && (
-        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-400">Không có ai chấm công ngày này.</div>
+      {groups.length === 0 && !loading && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-8 text-center text-slate-400">Không có ai chấm công trong tháng này.</div>
       )}
 
-      {cards.map(({ staff, shifts, myEdits, orphan, total }) => (
-        <div key={staff.id} className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-          <div className="flex items-center justify-between gap-2 px-4 py-3 bg-slate-50 border-b">
-            <div className="font-bold text-slate-800">{staff.name}</div>
-            <div className="text-sm text-slate-500">{shifts.length} ca · <span className="font-bold text-blue-600">{fmtDur(total)}</span></div>
-          </div>
-          <div className="divide-y">
-            {shifts.map((s, i) => {
-              const ids = new Set([s.in, s.out].filter(Boolean).map((x) => String(x.id)));
-              const hist = myEdits.filter((e) => ids.has(String(e.log_id)));
-              const missing = !s.in || (!s.out && !isToday);
-              return (
-                <div key={i} className={`px-4 py-3 ${missing ? 'bg-rose-50/50' : ''}`}>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    <span className="text-xs font-bold text-slate-400 w-10">Ca {i + 1}</span>
-                    <span className="text-sm text-slate-500">Vào</span>{timeCell(s.in, 'check_in')}
-                    <span className="text-sm text-slate-500">Ra</span>{timeCell(s.out, 'check_out')}
-                    <span className="text-sm font-bold text-blue-600">{s.in && s.out ? fmtDur(shiftMinutes(s)) : ''}</span>
-                    {canEdit && (
-                      <button onClick={() => setEditing({ staff, shift: s })} className="ml-auto flex items-center gap-1 text-sm font-bold text-blue-600 px-2 py-1 rounded hover:bg-blue-50">
-                        <Edit3 size={14} /> Sửa
-                      </button>
-                    )}
-                  </div>
-                  {hist.length > 0 && <div className="mt-2 space-y-1 sm:ml-14">{hist.map((e) => <EditLine key={e.id} e={e} />)}</div>}
-                </div>
-              );
-            })}
-            {orphan.length > 0 && (
-              <div className="px-4 py-3 space-y-1">
-                <div className="text-xs font-bold text-slate-400">Giờ đã bị xóa</div>
-                {orphan.map((e) => <EditLine key={e.id} e={e} />)}
+      {groups.map((g) => {
+        const usedIds = new Set(g.cards.map((c) => c.staff.id));
+        return (
+          <div key={g.day} className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden">
+            <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-slate-50 border-b">
+              <div className="font-bold text-slate-700 flex items-center gap-2">
+                <Calendar size={16} className="text-blue-500" /> {dayTitle(g.day)}
+                {g.day === today && <span className="px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 text-[10px] font-bold uppercase">Hôm nay</span>}
+              </div>
+              <div className="text-xs text-slate-500 shrink-0">{g.cards.length} người · <b className="text-blue-600">{fmtDur(g.total)}</b></div>
+            </div>
+            {g.cards.length === 0 && <div className="px-4 py-6 text-center text-slate-400 text-sm">Không có ai chấm công ngày này.</div>}
+            <div className="divide-y divide-slate-100">
+              {g.cards.map((c) => (
+                <StaffDayRow
+                  key={c.staff.id}
+                  card={c}
+                  isToday={g.day === today}
+                  editMode={editMode}
+                  onEdit={(shift) => setEditing({ staff: c.staff, shift, day: g.day })}
+                  onAdd={() => setEditing({ staff: c.staff, shift: null, day: g.day })}
+                />
+              ))}
+            </div>
+            {editMode && (
+              <div className="px-4 py-2.5 border-t bg-slate-50/60">
+                <select
+                  value=""
+                  onChange={(e) => { const u = users.find((x) => x.id === e.target.value); if (u) setEditing({ staff: u, shift: null, day: g.day }); }}
+                  className="w-full sm:w-auto border border-dashed border-blue-300 rounded-lg px-3 py-1.5 text-sm text-blue-600 font-bold bg-white"
+                >
+                  <option value="">+ Thêm ca cho nhân viên quên chấm công...</option>
+                  {addable.filter((u) => !usedIds.has(u.id)).map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+                </select>
               </div>
             )}
           </div>
-          {canEdit && (
-            <button onClick={() => setEditing({ staff, shift: null })} className="w-full text-left px-4 py-2 text-sm font-bold text-slate-500 hover:bg-slate-50 border-t flex items-center gap-1">
-              <Plus size={14} /> Thêm ca cho {staff.name}
-            </button>
-          )}
-        </div>
-      ))}
+        );
+      })}
 
       {editing && editing.staff && (
         <ShiftEditor
           shift={editing.shift}
           staff={editing.staff}
-          day={viewDate}
+          day={editing.day}
           setNotify={setNotify}
           onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); setAddFor(''); setReload((r) => r + 1); }}
+          onSaved={() => { setEditing(null); setReload((r) => r + 1); }}
         />
       )}
     </div>
