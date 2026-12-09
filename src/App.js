@@ -4,10 +4,10 @@ import CarApp from './serviceApps/CarApp';
 import BraceletApp from './serviceApps/BraceletApp';
 import AdminServices from './serviceApps/AdminServices';
 import {
-  User, Lock, LogOut, RefreshCcw, Camera, Trash2,
+  User, Lock, LogOut, RefreshCcw, Trash2,
   CheckCircle2, Clock, Send, Loader2,
   LayoutDashboard, Menu, X, ShieldCheck,
-  Users, ListTodo, Image as ImageIcon, MapPin, Briefcase,
+  Users, ListTodo, MapPin, Briefcase,
   CalendarClock, AlertTriangle, AlertCircle,
   Edit3, Key, Save, BarChart3, TrendingUp, DollarSign, Calendar, Filter, ChevronRight,
   Eye, EyeOff, UserCog, Layers, Settings, CarFront // <--- Thêm vào đây
@@ -143,38 +143,6 @@ const sortTasksByTime = (tasks) => {
     });
 };
 
-// --- NEW UTIL: COMPRESS IMAGE TO < 300KB ---
-const processImageInput = (file, maxSizeMB = 0.3) => {
-    return new Promise((resolve, reject) => {
-        const reader = new FileReader();
-        reader.readAsDataURL(file);
-        reader.onload = (event) => {
-            const img = new Image();
-            img.src = event.target.result;
-            img.onload = () => {
-                const canvas = document.createElement('canvas');
-                // Resize logic: Max width 1024px to reduce size drastically first
-                const MAX_WIDTH = 1024;
-                const scaleSize = MAX_WIDTH / img.width;
-                const width = (scaleSize < 1) ? MAX_WIDTH : img.width;
-                const height = (scaleSize < 1) ? img.height * scaleSize : img.height;
-
-                canvas.width = width;
-                canvas.height = height;
-                const ctx = canvas.getContext('2d');
-                ctx.drawImage(img, 0, 0, width, height);
-
-                // Convert to JPEG with quality adjustment
-                // Start with 0.7 quality
-                canvas.toBlob((blob) => {
-                    resolve(blob);
-                }, 'image/jpeg', 0.7);
-            };
-            img.onerror = (err) => reject(err);
-        };
-        reader.onerror = (err) => reject(err);
-    });
-};
 
 // --- MAIN APP COMPONENT ---
 // ... (Giữ nguyên phần Imports và Utils ở trên)
@@ -654,7 +622,6 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
           const isDone = !updatedItem.done;
           updatedItem = { ...updatedItem, done: isDone, time: isDone ? new Date().toLocaleTimeString('vi-VN', {hour:'2-digit', minute:'2-digit'}) : '' };
        } else if (actionType === 'input') updatedItem.val = value;
-       else if (actionType === 'image') updatedItem.imageUrl = value;
 
        // Update nested state
        const newRoleData = { ...reportData, [taskDefId]: updatedItem };
@@ -667,7 +634,6 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
        if(!item || !item.done) return setNotify("Chưa hoàn thành!", "error");
        const taskDef = tasks.find(t => t.id === taskDefId);
        if(taskDef?.require_input && !item.val) return setNotify("Thiếu thông tin!", "error");
-       if(taskDef?.require_image && !item.imageUrl) return setNotify("Thiếu ảnh!", "error");
 
        setLoadingSend(taskDefId);
        try {
@@ -684,24 +650,6 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
        } catch (err) {
          setNotify("Gửi lỗi, vui lòng thử lại", "error");
        } finally { setLoadingSend(null); }
-    };
-
-    const handleImageUpload = async (e, taskDefId) => {
-      const file = e.target.files[0];
-      if (!file) return;
-      try {
-        setNotify("Đang nén và tải ảnh...", "info");
-
-        // NÉN ẢNH
-        const compressedBlob = await processImageInput(file);
-        const fileName = `${user.username}_${taskDefId}_${Date.now()}.jpg`;
-
-        const { error } = await supabase.storage.from('task-images').upload(fileName, compressedBlob, { contentType: 'image/jpeg' });
-        if (error) throw error;
-        const { data: { publicUrl } } = supabase.storage.from('task-images').getPublicUrl(fileName);
-        handleTaskAction(taskDefId, 'image', publicUrl);
-        setNotify("Tải ảnh thành công");
-      } catch (error) { setNotify("Lỗi tải ảnh: " + error.message, "error"); }
     };
 
     const totalTasks = displayedTasks.length;
@@ -790,15 +738,6 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
                      </div>
                      <div className="flex flex-col sm:flex-row gap-3 items-end sm:items-center mt-2 md:mt-0 pl-12 md:pl-0">
                         {task.require_input && <input disabled={!isDone || isSent} value={item.val || ''} onChange={(e) => handleTaskAction(task.id, 'input', e.target.value)} placeholder="Nhập số..." className="w-full sm:w-24 px-3 py-2 text-sm border rounded-lg text-center bg-slate-50"/>}
-                        {task.require_image && (
-                           <div className="relative">
-                              {/* CAPTURE="ENVIRONMENT" forces Back Camera on mobile */}
-                              <input type="file" id={`file-${task.id}`} className="hidden" accept="image/*" capture="environment" disabled={!isDone || isSent} onChange={(e) => handleImageUpload(e, task.id)}/>
-                              <label htmlFor={`file-${task.id}`} className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-bold border cursor-pointer ${!isDone || isSent ? 'bg-slate-100' : 'bg-white'}`}>
-                                 {item.imageUrl ? <span className="text-indigo-600 flex gap-1"><ImageIcon size={16}/>Đã chụp</span> : <span><Camera size={16}/>Chụp</span>}
-                              </label>
-                           </div>
-                        )}
                         {isDone && !isSent && <button onClick={() => sendSingleTask(task.id)} disabled={loadingSend === task.id} className="w-10 h-10 bg-blue-600 text-white rounded-lg flex items-center justify-center shadow-lg">{loadingSend === task.id ? <Loader2 className="animate-spin" size={18}/> : <Send size={18}/>}</button>}
                         {isSent && <span className="text-emerald-600 font-bold text-xs bg-emerald-100 px-3 py-2 rounded-lg"><CheckCircle2 size={14} className="inline"/> Đã gửi</span>}
                      </div>
@@ -2348,15 +2287,6 @@ const AdminReports = ({ allTasks, roles, users }) => {
                                         </div>
                                      )}
 
-                                     {/* Ảnh báo cáo */}
-                                     {task.require_image && (
-                                        item.imageUrl ? (
-                                           <a href={item.imageUrl} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-xs font-bold text-blue-600 bg-blue-50 px-3 py-1.5 rounded-lg border border-blue-100 hover:bg-blue-100 transition-colors">
-                                              <ImageIcon size={14}/> Ảnh
-                                           </a>
-                                        ) : <span className="text-xs text-slate-400 italic px-2">Thiếu ảnh</span>
-                                     )}
-
                                      {/* Badge trạng thái */}
                                      <div className={`px-3 py-1 rounded-lg text-xs font-bold whitespace-nowrap border ${isDone ? 'bg-emerald-100 text-emerald-700 border-emerald-200' : 'bg-slate-100 text-slate-500 border-slate-200'}`}>
                                         {isDone ? 'Hoàn thành' : 'Đang chờ'}
@@ -2673,7 +2603,7 @@ const AdminTaskManager = ({ allTasks, roles, onRefresh, setNotify }) => {
         time_label: editing.time_label,
         late_buffer: editing.late_buffer,
         require_input: editing.require_input,
-        require_image: editing.require_image,
+        require_image: false, // không còn chụp ảnh trong web (ảnh gửi qua Zalo)
         repeat_type: editing.repeat_type,
         // Nếu là daily thì repeat_on là null, ngược lại thì lấy giá trị số
         repeat_on: editing.repeat_type === 'daily' ? null : parseInt(editing.repeat_on || 0)
@@ -2836,10 +2766,6 @@ const AdminTaskManager = ({ allTasks, roles, onRefresh, setNotify }) => {
                     <input type="checkbox" className="w-4 h-4" checked={editing.require_input} onChange={e => setEditing({...editing, require_input: e.target.checked})}/>
                     <span className="text-sm font-medium text-slate-700">Yêu cầu nhập số</span>
                 </label>
-                <label className="flex items-center gap-2 cursor-pointer select-none">
-                    <input type="checkbox" className="w-4 h-4" checked={editing.require_image} onChange={e => setEditing({...editing, require_image: e.target.checked})}/>
-                    <span className="text-sm font-medium text-slate-700">Yêu cầu chụp ảnh</span>
-                </label>
             </div>
 
             {/* Nút Action */}
@@ -2898,7 +2824,6 @@ const AdminTaskManager = ({ allTasks, roles, onRefresh, setNotify }) => {
                                             </div>
                                             <div className="flex gap-2 text-xs text-slate-500">
                                                 <span className="bg-slate-100 px-1.5 py-0.5 rounded flex items-center gap-1"><Clock size={10}/> {t.time_label}</span>
-                                                {t.require_image && <span className="text-indigo-500 flex items-center gap-1"><ImageIcon size={10}/> Ảnh</span>}
                                                 {t.require_input && <span className="text-emerald-500 flex items-center gap-1"><ListTodo size={10}/> Số liệu</span>}
                                             </div>
                                         </div>
