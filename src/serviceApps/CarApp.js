@@ -8,7 +8,7 @@ import {
 import { createStore, createInvoiceIdGenerator, createSyncService, fmtMoney, fmtDate, localIso, sameDay, uid } from './common';
 import {
   useToast, Modal, Btn, Field, inputCls, BillModal, BillPaper, BillText, BillRow, BillDash, BillDots,
-  BillFooter, StatisticsTab, DetailRow, useCloudStore, CloudLoading,
+  BillFooter, StatisticsTab, DetailRow, useCloudStore, CloudLoading, OfflineBanner,
 } from './ui';
 import { AppShell } from './shell';
 
@@ -304,7 +304,7 @@ const CarListTab = ({ toast, showBill, openDrinks }) => {
         <p className="text-center text-slate-500 py-6 px-4">
           Chưa có xe nào được thêm.
           <br />
-          Vui lòng bật chế độ Admin (biểu tượng bánh răng) và vào tab "Cài Đặt Giá" để quản lý loại xe và thêm xe mới.
+          Admin vào tab "Dịch Vụ" → "Mở app quản lý" → "Cài Đặt Giá" để thêm loại xe và xe mới.
         </p>
       )}
       <div className="grid gap-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))' }}>
@@ -865,14 +865,17 @@ const STAT_OPTIONS = {
   unitLabel: 'thuê',
 };
 
-export default function CarApp({ onLogout, startAdmin = false, exitLabel }) {
+// embedded: các tab của app nằm trong thanh tab chung của trang nhân viên (tab = 0 Danh Sách Xe, 1 Hóa Đơn)
+export default function CarApp({ onLogout, startAdmin = false, exitLabel, embedded = false, tab: tabProp = 0 }) {
   const [toastNode, toast] = useToast();
   // Cài Đặt Giá + Thống Kê chỉ dành cho tài khoản admin của web (mở từ tab Dịch Vụ)
   const admin = startAdmin;
   const { ready, offline, rev } = useCloudStore(store, sync);
-  const [tab, setTab] = useState(0);
+  const [tabState, setTab] = useState(0);
+  const tab = embedded ? tabProp : tabState;
   const [bill, setBill] = useState(null);
   const [drinks, setDrinks] = useState(false);
+  useEffect(() => { setDrinks(false); }, [tabProp]);
 
   // Quản lý menu đồ uống: chỉ admin
   const askAdmin = async () => {
@@ -888,7 +891,29 @@ export default function CarApp({ onLogout, startAdmin = false, exitLabel }) {
     return admin ? [...base, { label: 'Cài Đặt Giá', icon: Tag }, { label: 'Thống Kê', icon: BarChart3 }] : base;
   }, [admin]);
 
-  if (!ready) return <CloudLoading />;
+  if (!ready) return embedded ? <CloudLoading inline /> : <CloudLoading />;
+
+  const content = drinks ? (
+    <DrinkOrderScreen onBack={() => setDrinks(false)} toast={toast} showBill={setBill} askAdmin={askAdmin} />
+  ) : (
+    <>
+      {tab === 0 && <CarListTab key={rev} toast={toast} showBill={setBill} openDrinks={() => setDrinks(true)} />}
+      {tab === 1 && <InvoiceTab key={rev} showBill={setBill} />}
+      {tab === 2 && admin && <PricingTab toast={toast} />}
+      {tab === 3 && admin && <StatisticsTab key={rev} store={store} sync={sync} toast={toast} options={STAT_OPTIONS} />}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="svc-embed -mx-4 lg:mx-0">
+        {offline && <OfflineBanner />}
+        {content}
+        <BillModal bill={bill} onClose={() => setBill(null)} />
+        {toastNode}
+      </div>
+    );
+  }
 
   return (
     <AppShell
@@ -906,16 +931,7 @@ export default function CarApp({ onLogout, startAdmin = false, exitLabel }) {
       allowBackup
       toast={toast}
     >
-      {drinks ? (
-        <DrinkOrderScreen onBack={() => setDrinks(false)} toast={toast} showBill={setBill} askAdmin={askAdmin} />
-      ) : (
-        <>
-          {tab === 0 && <CarListTab key={rev} toast={toast} showBill={setBill} openDrinks={() => setDrinks(true)} />}
-          {tab === 1 && <InvoiceTab key={rev} showBill={setBill} />}
-          {tab === 2 && admin && <PricingTab toast={toast} />}
-          {tab === 3 && admin && <StatisticsTab key={rev} store={store} sync={sync} toast={toast} options={STAT_OPTIONS} />}
-        </>
-      )}
+      {content}
       <BillModal bill={bill} onClose={() => setBill(null)} />
       {toastNode}
     </AppShell>

@@ -10,7 +10,7 @@ import {
   Users, ListTodo, MapPin, Briefcase,
   CalendarClock, AlertTriangle, AlertCircle,
   Edit3, Key, Save, BarChart3, TrendingUp, DollarSign, Calendar, Filter, ChevronRight,
-  Eye, EyeOff, UserCog, Layers, CarFront // <--- Thêm vào đây
+  Eye, EyeOff, UserCog, Layers, CarFront, Receipt // <--- Thêm vào đây
 } from 'lucide-react';
 
 // --- STYLES ---
@@ -36,6 +36,14 @@ const CustomStyles = () => (
     /* Chừa chỗ cho thanh tab cố định ở cuối trang (điện thoại / máy tính bảng) */
     .admin-bottom-pad { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
     @media (min-width: 1024px) { .admin-bottom-pad { padding-bottom: 0; } }
+    /* App bán hàng nằm trong trang nhân viên: không có thanh tiêu đề riêng,
+       các nút / thanh dính đáy phải nằm trên thanh tab cuối trang */
+    .svc-embed .sticky.top-14 { top: 0; }
+    @media (max-width: 1023px) {
+      .svc-embed .fixed.bottom-0 { bottom: calc(58px + env(safe-area-inset-bottom)); }
+      .svc-embed .sticky.bottom-0 { bottom: calc(58px + env(safe-area-inset-bottom)); }
+      .svc-embed .fixed.bottom-6 { bottom: calc(58px + 1rem + env(safe-area-inset-bottom)); }
+    }
     /* Hide file input default style */
     input[type="file"] {
         display: none;
@@ -153,35 +161,37 @@ const sortTasksByTime = (tasks) => {
 // --- QUYỀN DÙNG APP BÁN HÀNG (Quản lý xe / Vòng tay) ---
 // Admin > Nhân Sự: tick "Quản lý xe" / "Quản lý vòng tay" (lưu chung trong cột role).
 // Có tick thì nhân viên thấy thêm tab app đó. Tài khoản chỉ có tick app thì vào thẳng app.
-export const SERVICE_APP_ROLES = { app_qlxe: 'Quản lý xe', app_qlvongtay: 'Quản lý vòng tay' };
+export const SERVICE_APP_ROLES = { app_qlxe: 'Quản lý xe', app_qlvongtay: 'Quản lý nhà phao - câu cá' };
 const isAppCode = (r) => Object.prototype.hasOwnProperty.call(SERVICE_APP_ROLES, r);
 const splitRoles = (role) => (role || '').split(',').map(r => r.trim()).filter(Boolean);
 const appRolesOf = (role) => splitRoles(role).filter(isAppCode);
 const workRoleOf = (role) => splitRoles(role).filter(r => !isAppCode(r)).join(',');
 // Tài khoản chỉ dùng app (không chấm công): ẩn khỏi các màn hình nhân viên
 const isServiceAppRole = (role) => appRolesOf(role).length > 0 && !workRoleOf(role);
-const SERVICE_SESSION_KEY = 'service_app_session';
-const loadServiceSession = () => {
+// Nhớ đăng nhập trên máy: chỉ lưu id tài khoản (không lưu mật khẩu), mở web lại sẽ hỏi máy chủ.
+const SESSION_KEY = 'app_session';
+const OLD_SERVICE_SESSION_KEY = 'service_app_session';
+const loadSessionId = () => {
   try {
-    const s = JSON.parse(localStorage.getItem(SERVICE_SESSION_KEY));
-    return s && isServiceAppRole(s.role) ? { ...s, appRoles: appRolesOf(s.role) } : null;
+    const s = JSON.parse(localStorage.getItem(SESSION_KEY) || localStorage.getItem(OLD_SERVICE_SESSION_KEY));
+    return s && s.id ? s.id : null;
   } catch {
     return null;
   }
 };
-
-// Mở app bán hàng toàn màn hình trên trang hiện tại
-const ServiceAppOverlay = ({ app, onClose, exitLabel = 'Quay lại' }) => (
-  <div className="fixed inset-0 z-[90] bg-slate-50 overflow-auto">
-    {app === 'app_qlxe'
-      ? <CarApp onLogout={onClose} exitLabel={exitLabel} />
-      : <BraceletApp onLogout={onClose} exitLabel={exitLabel} />}
-  </div>
-);
+const saveSession = (id) => {
+  localStorage.setItem(SESSION_KEY, JSON.stringify({ id }));
+  localStorage.removeItem(OLD_SERVICE_SESSION_KEY);
+};
+const clearSession = () => {
+  localStorage.removeItem(SESSION_KEY);
+  localStorage.removeItem(OLD_SERVICE_SESSION_KEY);
+};
 
 // --- MAIN APP COMPONENT ---
 export default function App() {
-  const [user, setUser] = useState(loadServiceSession);
+  const [user, setUser] = useState(null);
+  const [restoring, setRestoring] = useState(() => !!loadSessionId()); // đang mở lại phiên đăng nhập đã nhớ
   const [loginForm, setLoginForm] = useState({ username: '', password: '' });
 
   // Data States
@@ -202,27 +212,74 @@ export default function App() {
   const [openApp, setOpenApp] = useState(null); // app bán hàng đang mở (app_qlxe / app_qlvongtay)
   const [staffTab, setStaffTab] = useState(null); // tab đang chọn của tài khoản không phải admin
 
-  // Máy đang nhớ đăng nhập app: hỏi lại máy chủ khi mở web và khi quay lại tab.
-  // Tài khoản đã bị xóa hoặc không còn tick app -> tự đăng xuất.
-  const sessionId = user && isServiceAppRole(user.role) ? user.id : null;
+  // Áp dụng tài khoản sau khi đăng nhập / mở lại phiên đã nhớ
+  const applyUser = (raw) => {
+    // Tài khoản chỉ dùng app bán hàng: vào thẳng app
+    if (isServiceAppRole(raw.role)) {
+      setOpenApp(appRolesOf(raw.role)[0]);
+      setUser({ ...raw, appRoles: appRolesOf(raw.role) });
+      return;
+    }
+    // Tách quyền app ra khỏi role để các phần chấm công / quản lý chạy như cũ
+    const data = { ...raw, rawRole: raw.role, role: workRoleOf(raw.role), appRoles: appRolesOf(raw.role) };
+    setOpenApp(null);
+    setStaffTab(null);
+    setUser(data);
+    if (data.role === 'admin') {
+       fetchAllDataAdmin();
+    } else if (data.role.includes('manager')) {
+       fetchAllDataManager();
+    } else {
+       fetchTasksConfig(data.role);
+       fetchTodayReport(data.role);
+       supabase.from('job_roles').select('*').order('created_at').then(({ data: r }) => setRolesList(r || []));
+    }
+  };
+
+  const logout = () => {
+    clearSession();
+    setUser(null);
+    setOpenApp(null);
+    setStaffTab(null);
+    setChecklistData({});
+  };
+
+  // Mở web lại: tự đăng nhập bằng phiên đã nhớ trên máy này
   useEffect(() => {
-    if (!sessionId) return undefined;
+    const id = loadSessionId();
+    if (!id) return;
+    supabase.from('app_users').select('*').eq('id', id).maybeSingle().then(({ data, error }) => {
+      if (error) {
+        showNotify(setNotification, 'Không kết nối được máy chủ, thử tải lại trang', 'error');
+      } else if (!data) {
+        clearSession();
+        showNotify(setNotification, 'Tài khoản không còn tồn tại, vui lòng đăng nhập lại', 'error');
+      } else {
+        saveSession(data.id);
+        applyUser(data);
+      }
+      setRestoring(false);
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Kiểm tra lại tài khoản khi quay lại tab và mỗi 5 phút:
+  // bị xóa -> tự đăng xuất; admin đổi quyền -> cập nhật lại các tab.
+  const userId = user ? user.id : null;
+  const userRawRole = user ? (user.rawRole || user.role) : null;
+  useEffect(() => {
+    if (!userId) return undefined;
     let alive = true;
     const verify = async () => {
-      const { data, error } = await supabase.from('app_users').select('id, username, name, role').eq('id', sessionId).maybeSingle();
+      const { data, error } = await supabase.from('app_users').select('*').eq('id', userId).maybeSingle();
       if (!alive || error) return; // lỗi mạng: giữ nguyên, thử lại lần sau
-      if (!data || !isServiceAppRole(data.role)) {
-        localStorage.removeItem(SERVICE_SESSION_KEY);
-        setUser(null);
-        setOpenApp(null);
-        showNotify(setNotification, 'Tài khoản không còn quyền dùng app, vui lòng đăng nhập lại', 'error');
+      if (!data) {
+        logout();
+        showNotify(setNotification, 'Tài khoản không còn tồn tại, vui lòng đăng nhập lại', 'error');
         return;
       }
-      const session = { id: data.id, username: data.username, name: data.name, role: data.role };
-      localStorage.setItem(SERVICE_SESSION_KEY, JSON.stringify(session));
-      setUser(u => (u && u.role === data.role && u.name === data.name ? u : { ...session, appRoles: appRolesOf(data.role) }));
+      if (data.role !== userRawRole) applyUser(data);
     };
-    verify();
     const onVisible = () => { if (document.visibilityState === 'visible') verify(); };
     document.addEventListener('visibilitychange', onVisible);
     const timer = setInterval(verify, 5 * 60 * 1000);
@@ -231,7 +288,8 @@ export default function App() {
       document.removeEventListener('visibilitychange', onVisible);
       clearInterval(timer);
     };
-  }, [sessionId]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, userRawRole]);
 
   const handleLogin = async () => {
     setLoading(true);
@@ -245,35 +303,10 @@ export default function App() {
 
       if (error || !data) throw new Error("Sai thông tin đăng nhập");
 
-      // Tài khoản chỉ dùng app bán hàng: vào thẳng app, giữ đăng nhập trên máy này
-      if (isServiceAppRole(data.role)) {
-        const session = { id: data.id, username: data.username, name: data.name, role: data.role };
-        localStorage.setItem(SERVICE_SESSION_KEY, JSON.stringify(session));
-        setLoginForm({ username: '', password: '' });
-        setOpenApp(appRolesOf(data.role)[0]);
-        setUser({ ...session, appRoles: appRolesOf(data.role) });
-        return;
-      }
-
-      // Tách quyền app ra khỏi role để các phần chấm công / quản lý chạy như cũ
-      const appRoles = appRolesOf(data.role);
-      data = { ...data, role: workRoleOf(data.role), appRoles };
-      setOpenApp(null);
-      setStaffTab(null);
-      setUser(data);
-
-      // Reset chế độ manager mỗi khi đăng nhập lại
-
-      if (data.role === 'admin') {
-         fetchAllDataAdmin();
-      } else if (data.role.includes('manager')) {
-         // Manager vẫn load đủ data để khi chuyển mode không cần load lại
-         fetchAllDataManager();
-      } else {
-         fetchTasksConfig(data.role);
-         fetchTodayReport(data.role);
-         supabase.from('job_roles').select('*').order('created_at').then(({ data: r }) => setRolesList(r || []));
-      }
+      // Nhớ đăng nhập trên máy này
+      saveSession(data.id);
+      setLoginForm({ username: '', password: '' });
+      applyUser(data);
     } catch (err) {
       showNotify(setNotification, err.message, "error");
     } finally {
@@ -352,13 +385,16 @@ export default function App() {
      }
   };
 
+  if (!user && restoring) return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-100 text-slate-500 gap-3">
+      <Loader2 className="animate-spin text-blue-600" /> Đang đăng nhập...
+    </div>
+  );
+
   if (!user) return <ModernLogin loginForm={loginForm} setLoginForm={setLoginForm} handleLogin={handleLogin} notification={notification} loading={loading} />;
 
   if (isServiceAppRole(user.role)) {
-    const logoutService = () => {
-      localStorage.removeItem(SERVICE_SESSION_KEY);
-      setUser(null);
-    };
+    const logoutService = logout;
     const apps = user.appRoles || appRolesOf(user.role);
     const current = apps.includes(openApp) ? openApp : apps[0];
     return (
@@ -395,9 +431,6 @@ export default function App() {
         </div>
       )}
 
-      {openApp && (user.appRoles || []).includes(openApp) && (
-        <ServiceAppOverlay app={openApp} onClose={() => setOpenApp(null)} />
-      )}
 
       {notification.msg && (
         <div className={`fixed top-4 right-4 z-[100] px-5 py-3 rounded-lg shadow-xl border flex items-center gap-3 animate-bounce-short ${notification.type === 'error' ? 'bg-white border-red-100 text-red-600' : 'bg-white border-emerald-100 text-emerald-600'}`}>
@@ -436,7 +469,7 @@ export default function App() {
                 </button>
              </div>
              <div className="mt-auto pt-4 lg:absolute lg:bottom-0 lg:w-full lg:left-0 lg:p-4 border-t border-slate-100">
-                <button onClick={() => { setUser(null); setOpenApp(null); setStaffTab(null); setChecklistData({}); }} className="w-full flex items-center justify-center gap-2 p-3 rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 transition-all font-medium">
+                <button onClick={logout} className="w-full flex items-center justify-center gap-2 p-3 rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 transition-all font-medium">
                   <LogOut size={18} /> Đăng xuất
                 </button>
              </div>
@@ -461,22 +494,34 @@ export default function App() {
               const isManager = splitRoles(user.role).some(r => r.toLowerCase().includes('manager'));
               const areas = splitRoles(user.role).filter(r => !r.toLowerCase().includes('manager'));
               const areaName = (code) => rolesList.find(r => r.code === code)?.name || code.toUpperCase();
+              const hasCar = (user.appRoles || []).includes('app_qlxe');
+              const hasBracelet = (user.appRoles || []).includes('app_qlvongtay');
+              // Chỉ 1 khu vực và không phải manager: tab checklist tên là "Tiến Độ"
+              const areaLabel = (code) => (areas.length === 1 && !isManager ? 'Tiến Độ' : areaName(code));
               const tabs = [
-                ...areas.map(code => ({ id: `role:${code}`, icon: Layers, label: areaName(code) })),
+                ...areas.map(code => ({ id: `role:${code}`, icon: Layers, label: areaLabel(code) })),
                 ...(isManager ? [
                   { id: 'mgr:shift', icon: Calendar, label: 'Sắp Lịch' },
                   { id: 'mgr:assignment', icon: Briefcase, label: 'Phân Công' },
                   { id: 'mgr:reports', icon: LayoutDashboard, label: 'Tiến Độ' },
                   { id: 'mgr:timesheet', icon: CalendarClock, label: 'Giám Sát' },
                 ] : []),
-                ...(user.appRoles || []).map(a => ({ id: `app:${a}`, icon: a === 'app_qlxe' ? CarFront : ShieldCheck, label: SERVICE_APP_ROLES[a] })),
+                // Tab của app bán hàng nằm thẳng trong thanh tab (không phải bấm mở app)
+                ...(hasCar ? [
+                  { id: 'car:0', icon: CarFront, label: 'Danh Sách Xe' },
+                  { id: 'car:1', icon: Receipt, label: hasBracelet ? 'Hóa Đơn Xe' : 'Hóa Đơn' },
+                ] : []),
+                ...(hasBracelet ? [
+                  { id: 'vt:0', icon: Receipt, label: hasCar ? 'Hóa Đơn Nhà Phao' : 'Hóa Đơn' },
+                ] : []),
               ];
-              const current = tabs.find(t => t.id === staffTab) || tabs.find(t => !t.id.startsWith('app:')) || tabs[0];
+              const current = tabs.find(t => t.id === staffTab) || tabs[0];
               const pick = (t) => {
-                if (t.id.startsWith('app:')) return setOpenApp(t.id.slice(4)); // mở app toàn màn hình
                 setStaffTab(t.id);
                 window.scrollTo(0, 0);
               };
+              const onCar = current && current.id.startsWith('car:');
+              const onBracelet = current && current.id.startsWith('vt:');
               const showBar = tabs.length > 1;
               return (
                 <div className={showBar ? 'admin-bottom-pad' : ''}>
@@ -519,10 +564,21 @@ export default function App() {
                       onUpdateLocal={setChecklistData}
                       setNotify={notify}
                       role={current.id.slice(5)}
-                      roleName={current.label}
+                      roleName={areaName(current.id.slice(5))}
                     />
-                  ) : (
+                  ) : (onCar || onBracelet) ? null : (
                     <StaffDashboard user={user} tasks={tasksConfig} checklistData={checklistData} onUpdateLocal={setChecklistData} setNotify={notify} />
+                  )}
+                  {/* App bán hàng: giữ chạy nền khi chuyển tab để không phải tải lại */}
+                  {hasCar && (
+                    <div className={onCar ? '' : 'hidden'}>
+                      <CarApp embedded tab={onCar ? Number(current.id.slice(4)) : 0} onLogout={logout} />
+                    </div>
+                  )}
+                  {hasBracelet && (
+                    <div className={onBracelet ? '' : 'hidden'}>
+                      <BraceletApp embedded tab={0} onLogout={logout} />
+                    </div>
                   )}
                 </div>
               );

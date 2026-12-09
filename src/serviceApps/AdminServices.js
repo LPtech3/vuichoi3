@@ -11,7 +11,7 @@ import BraceletApp from './BraceletApp';
 
 const APPS = {
   qlxe: { label: 'Quản lý xe', icon: Car, color: '#2563eb' },
-  qlvt: { label: 'Quản lý vòng tay', icon: Watch, color: '#9333ea' },
+  qlvt: { label: 'Quản lý nhà phao - câu cá', icon: Watch, color: '#9333ea' },
 };
 
 const startOfToday = () => {

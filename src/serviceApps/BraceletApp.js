@@ -7,7 +7,7 @@ import {
 import { createStore, createInvoiceIdGenerator, createSyncService, fmtMoney, fmtDate, localIso, sameDay, uid } from './common';
 import {
   useToast, Modal, Btn, Field, inputCls, BillModal, BillPaper, BillText, BillRow, BillDash, BillDots,
-  BillFooter, StatisticsTab, DetailRow, useCloudStore, CloudLoading,
+  BillFooter, StatisticsTab, DetailRow, useCloudStore, CloudLoading, OfflineBanner,
 } from './ui';
 import { AppShell } from './shell';
 import { SectionTitle, ColorPicker } from './CarApp';
@@ -531,12 +531,14 @@ const STAT_OPTIONS = {
   unitLabel: 'thuê',
 };
 
-export default function BraceletApp({ onLogout, startAdmin = false, exitLabel }) {
+// embedded: tab Hóa Đơn nằm trong thanh tab chung của trang nhân viên
+export default function BraceletApp({ onLogout, startAdmin = false, exitLabel, embedded = false, tab: tabProp = 0 }) {
   const [toastNode, toast] = useToast();
   // Cài Đặt Giá + Thống Kê chỉ dành cho tài khoản admin của web (mở từ tab Dịch Vụ)
   const admin = startAdmin;
   const { ready, offline, rev } = useCloudStore(store, sync);
-  const [tab, setTab] = useState(0);
+  const [tabState, setTab] = useState(0);
+  const tab = embedded ? tabProp : tabState;
   const [bill, setBill] = useState(null);
   const [creating, setCreating] = useState(false);
   const [listKey, setListKey] = useState(0);
@@ -546,11 +548,37 @@ export default function BraceletApp({ onLogout, startAdmin = false, exitLabel })
     return admin ? [...base, { label: 'Cài Đặt Giá', icon: Tag }, { label: 'Thống Kê', icon: BarChart3 }] : base;
   }, [admin]);
 
-  if (!ready) return <CloudLoading />;
+  if (!ready) return embedded ? <CloudLoading inline /> : <CloudLoading />;
+
+  const content = creating ? (
+    <CreateInvoiceScreen
+      onBack={() => setCreating(false)}
+      onSaved={() => { setCreating(false); setListKey((k) => k + 1); }}
+      toast={toast}
+      showBill={setBill}
+    />
+  ) : (
+    <>
+      {tab === 0 && <CombinedTab key={`${listKey}-${rev}`} showBill={setBill} openCreate={() => setCreating(true)} />}
+      {tab === 1 && admin && <PricingTab toast={toast} />}
+      {tab === 2 && admin && <StatisticsTab key={rev} store={store} sync={sync} toast={toast} options={STAT_OPTIONS} />}
+    </>
+  );
+
+  if (embedded) {
+    return (
+      <div className="svc-embed -mx-4 lg:mx-0">
+        {offline && <OfflineBanner />}
+        {content}
+        <BillModal bill={bill} onClose={() => setBill(null)} />
+        {toastNode}
+      </div>
+    );
+  }
 
   return (
     <AppShell
-      title="Quản Lý Dịch Vụ"
+      title="Quản Lý Nhà Phao - Câu Cá"
       offline={offline}
       exitLabel={exitLabel}
       tabs={tabs}
@@ -564,20 +592,7 @@ export default function BraceletApp({ onLogout, startAdmin = false, exitLabel })
       allowBackup
       toast={toast}
     >
-      {creating ? (
-        <CreateInvoiceScreen
-          onBack={() => setCreating(false)}
-          onSaved={() => { setCreating(false); setListKey((k) => k + 1); }}
-          toast={toast}
-          showBill={setBill}
-        />
-      ) : (
-        <>
-          {tab === 0 && <CombinedTab key={`${listKey}-${rev}`} showBill={setBill} openCreate={() => setCreating(true)} />}
-          {tab === 1 && admin && <PricingTab toast={toast} />}
-          {tab === 2 && admin && <StatisticsTab key={rev} store={store} sync={sync} toast={toast} options={STAT_OPTIONS} />}
-        </>
-      )}
+      {content}
       <BillModal bill={bill} onClose={() => setBill(null)} />
       {toastNode}
     </AppShell>

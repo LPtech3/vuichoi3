@@ -663,8 +663,14 @@ export const useCloudStore = (store, sync) => {
   return { ready, offline, rev };
 };
 
-export const CloudLoading = () => (
-  <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-500 gap-3">
+export const OfflineBanner = () => (
+  <div className="bg-amber-100 text-amber-800 text-sm text-center px-3 py-2">
+    Không kết nối được máy chủ: đang dùng dữ liệu trên máy, hóa đơn sẽ tự gửi lên khi có mạng lại.
+  </div>
+);
+
+export const CloudLoading = ({ inline = false }) => (
+  <div className={`${inline ? 'py-16' : 'min-h-screen bg-slate-50'} flex items-center justify-center text-slate-500 gap-3`}>
     <span className="w-6 h-6 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
     Đang tải dữ liệu...
   </div>
