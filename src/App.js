@@ -1731,6 +1731,8 @@ const AdminStatistics = ({ users, roles }) => {
           workDays: validWorkDays.size,
           totalHours: totalHours.toFixed(1),
           rawHours: totalHours,
+          wage: user.hourly_wage || 0,
+          salary: Math.round(totalHours * (user.hourly_wage || 0)),
           completionRate
         };
       });
@@ -1840,6 +1842,7 @@ const AdminStatistics = ({ users, roles }) => {
                    <div className="text-right">
                        <div className="text-sm font-bold text-slate-700">Tổng: {user.totalHours}h</div>
                        <div className="text-xs text-slate-500">{user.workDays} ngày làm việc</div>
+                       <div className="text-sm font-bold text-emerald-600">{user.wage ? `Lương: ${user.salary.toLocaleString('vi-VN')}đ (${user.wage.toLocaleString('vi-VN')}đ/giờ)` : 'Chưa nhập lương/giờ'}</div>
                    </div>
                </div>
                <div className="max-h-[500px] overflow-y-auto">
@@ -1973,10 +1976,10 @@ const AdminStatistics = ({ users, roles }) => {
           </div>
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
              <div className="flex justify-between items-start mb-2">
-                <div><p className="text-slate-400 text-xs font-bold uppercase">Ước Tính Lương (Cơ bản)</p><h3 className="text-2xl font-bold text-slate-800">{Math.round(stats.reduce((acc, curr) => acc + curr.rawHours, 0) * 25000).toLocaleString('vi-VN')}đ</h3></div>
+                <div><p className="text-slate-400 text-xs font-bold uppercase">Ước Tính Lương (Cơ bản)</p><h3 className="text-2xl font-bold text-slate-800">{stats.reduce((acc, curr) => acc + curr.salary, 0).toLocaleString('vi-VN')}đ</h3></div>
                 <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg"><DollarSign size={20}/></div>
              </div>
-             <p className="text-[10px] text-slate-400 mt-1">*Ví dụ: 25k/h (Chưa cấu hình)</p>
+             <p className="text-[10px] text-slate-400 mt-1">*Theo lương/giờ của từng người (Nhân Sự){stats.some(x => !x.wage && x.rawHours > 0) ? ' · có người chưa nhập lương' : ''}</p>
           </div>
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
              <div className="flex justify-between items-start mb-2">
@@ -2018,7 +2021,10 @@ const AdminStatistics = ({ users, roles }) => {
                     <td className="p-4"><span className="bg-slate-100 text-slate-600 px-2 py-1 rounded text-xs font-bold uppercase">{s.role}</span></td>
                     <td className="p-4 text-center font-bold text-slate-600">{s.workDays}</td>
                     <td className="p-4 text-center font-bold text-blue-600">{s.totalHours}h</td>
-                    <td className="p-4 text-right font-mono font-bold text-emerald-600">{Math.round(s.rawHours * 25000).toLocaleString('vi-VN')}đ</td>
+                    <td className="p-4 text-right font-mono font-bold text-emerald-600">
+                      {s.wage ? `${s.salary.toLocaleString('vi-VN')}đ` : <span className="text-slate-300 font-normal text-xs font-sans">Chưa nhập lương/giờ</span>}
+                      {s.wage ? <div className="text-[10px] font-normal text-slate-400">{s.wage.toLocaleString('vi-VN')}đ/giờ</div> : null}
+                    </td>
                     <td className="p-4">
                        <div className="w-full bg-slate-100 rounded-full h-2.5 mb-1">
                           <div className={`h-2.5 rounded-full ${s.completionRate >= 80 ? 'bg-emerald-500' : (s.completionRate >= 50 ? 'bg-blue-500' : 'bg-orange-500')}`} style={{width: `${s.completionRate}%`}}></div>
@@ -2879,6 +2885,7 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
     password: '',
     name: '',
     role: [],
+    hourly_wage: '',
     managed_roles: [],  // ← THÊM
     managed_users: []   // ← THÊM
   });
@@ -2899,6 +2906,7 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
             password: editingUser.password,
             name: editingUser.name,
             role: roleArray,
+            hourly_wage: editingUser.hourly_wage ?? '',
             managed_roles: managedRoleArray,
             managed_users: managedUserArray
         });
@@ -2908,6 +2916,7 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
           password: '',
           name: '',
           role: [],
+          hourly_wage: '',
           managed_roles: [],
           managed_users: []
         });
@@ -2955,10 +2964,12 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
     const managedRolesString = formData.managed_roles.join(',');
     const managedUsersString = formData.managed_users.join(',');
 
+    const wage = String(formData.hourly_wage).replace(/\D/g, '');
     const payload = {
       password: formData.password,
       name: formData.name,
       role: roleString,
+      hourly_wage: wage ? parseInt(wage, 10) : null,
       managed_roles: managedRolesString,
       managed_users: managedUsersString
     };
@@ -3006,11 +3017,22 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
                    onChange={e => setFormData({...formData, password: e.target.value})}
                  />
                  <input
-                   className="w-full border rounded p-2 text-sm"
+                   className="w-full border rounded p-2 text-sm mb-3"
                    placeholder="Họ và Tên"
                    value={formData.name}
                    onChange={e => setFormData({...formData, name: e.target.value})}
                  />
+                 <label className="block text-xs font-bold text-slate-500 mb-1">Lương / giờ (đồng)</label>
+                 <div className="relative">
+                   <input
+                     className="w-full border rounded p-2 pr-14 text-sm"
+                     inputMode="numeric"
+                     placeholder="Ví dụ: 25.000"
+                     value={formData.hourly_wage === '' || formData.hourly_wage === null ? '' : Number(String(formData.hourly_wage).replace(/\D/g, '') || 0).toLocaleString('vi-VN')}
+                     onChange={e => setFormData({...formData, hourly_wage: e.target.value.replace(/\D/g, '')})}
+                   />
+                   <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">đ/giờ</span>
+                 </div>
              </div>
 
              {/* CỘT PHẢI: Role selection */}
@@ -3133,6 +3155,7 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
                   <th className="p-4">Khu vực (Role)</th>
                   <th className="p-4">Username</th>
                   <th className="p-4 text-blue-600">Mật khẩu</th>
+                  <th className="p-4 text-right">Lương/giờ</th>
                   <th className="p-4">Quyền quản lý</th>
                   <th className="p-4 text-right">Thao tác</th>
                </tr>
@@ -3152,6 +3175,7 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
                      </td>
                      <td className="p-4 font-mono text-slate-500">{u.username}</td>
                      <td className="p-4 font-mono text-slate-600">{showPass ? u.password : '••••••'}</td>
+                     <td className="p-4 text-right font-bold whitespace-nowrap">{u.hourly_wage ? `${u.hourly_wage.toLocaleString('vi-VN')}đ` : <span className="text-slate-300 font-normal text-xs">Chưa nhập</span>}</td>
                      <td className="p-4">
                         {u.role.includes('manager') && (
                           <div className="text-[10px] text-slate-500 space-y-1">
