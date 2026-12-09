@@ -12,6 +12,7 @@ import {
   Edit3, Key, Save, BarChart3, TrendingUp, DollarSign, Calendar, Filter, ChevronRight,
   Eye, EyeOff, UserCog, Layers, CarFront, Receipt // <--- Thêm vào đây
 } from 'lucide-react';
+import VNDateInput from './VNDateInput';
 
 // --- STYLES ---
 const CustomStyles = () => (
@@ -943,16 +944,16 @@ const AdminHistoryLog = ({ users, roles }) => {
           {/* Input Thời gian linh hoạt */}
           <div className="flex items-center gap-2">
              {filterType === 'date' && (
-               <input type="date" value={dateRange.start} onChange={e => setDateRange({start: e.target.value, end: e.target.value})} className="border rounded-lg px-3 py-1.5 text-sm font-bold text-slate-700"/>
+               <VNDateInput type="date" value={dateRange.start} onChange={e => setDateRange({start: e.target.value, end: e.target.value})} className="border rounded-lg px-3 py-1.5 text-sm font-bold text-slate-700"/>
              )}
              {filterType === 'month' && (
-               <input type="month" onChange={e => handleMonthChange(e.target.value)} defaultValue={dateRange.start.slice(0,7)} className="border rounded-lg px-3 py-1.5 text-sm font-bold text-slate-700"/>
+               <VNDateInput type="month" onChange={e => handleMonthChange(e.target.value)} defaultValue={dateRange.start.slice(0,7)} className="border rounded-lg px-3 py-1.5 text-sm font-bold text-slate-700"/>
              )}
              {filterType === 'range' && (
                <div className="flex items-center gap-2">
-                 <input type="date" value={dateRange.start} onChange={e => setDateRange({...dateRange, start: e.target.value})} className="border rounded-lg px-3 py-1.5 text-sm font-bold text-slate-700"/>
+                 <VNDateInput type="date" value={dateRange.start} onChange={e => setDateRange({...dateRange, start: e.target.value})} className="border rounded-lg px-3 py-1.5 text-sm font-bold text-slate-700"/>
                  <span className="text-slate-400">-</span>
-                 <input type="date" value={dateRange.end} onChange={e => setDateRange({...dateRange, end: e.target.value})} className="border rounded-lg px-3 py-1.5 text-sm font-bold text-slate-700"/>
+                 <VNDateInput type="date" value={dateRange.end} onChange={e => setDateRange({...dateRange, end: e.target.value})} className="border rounded-lg px-3 py-1.5 text-sm font-bold text-slate-700"/>
                </div>
              )}
           </div>
@@ -1493,9 +1494,9 @@ const AdminShiftScheduler = ({ users, roles }) => {
              <div>
                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Khoảng thời gian áp dụng</label>
                <div className="flex items-center gap-2">
-                 <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="w-full min-w-0 px-2 border rounded-lg px-3 py-2 font-bold text-slate-700"/>
+                 <VNDateInput type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="w-full min-w-0 px-2 border rounded-lg px-3 py-2 font-bold text-slate-700"/>
                  <span className="text-slate-400">➔</span>
-                 <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="w-full min-w-0 px-2 border rounded-lg px-3 py-2 font-bold text-slate-700"/>
+                 <VNDateInput type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="w-full min-w-0 px-2 border rounded-lg px-3 py-2 font-bold text-slate-700"/>
                </div>
              </div>
 
@@ -1580,7 +1581,7 @@ const AdminShiftScheduler = ({ users, roles }) => {
       <div className="bg-white p-6 rounded-xl shadow border border-slate-200">
          <div className="flex justify-between items-center mb-4">
             <h3 className="font-bold text-slate-700">Lịch đã xếp ngày: {new Date(viewDate).toLocaleDateString('vi-VN')}</h3>
-            <input type="date" value={viewDate} onChange={e => setViewDate(e.target.value)} className="border rounded px-2 py-1 text-sm"/>
+            <VNDateInput type="date" value={viewDate} onChange={e => setViewDate(e.target.value)} className="border rounded px-2 py-1 text-sm"/>
          </div>
 
          <div className="overflow-hidden rounded-lg border border-slate-200">
@@ -1998,17 +1999,17 @@ const AdminStatistics = ({ users, roles }) => {
               {/* Input thay đổi dựa trên filterType */}
               <div className="flex items-center gap-2 animate-in fade-in">
                   {filterType === 'date' && (
-                      <input type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} className="border rounded-lg px-3 py-2 text-sm font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500"/>
+                      <VNDateInput type="date" value={selectedDate} onChange={e => setSelectedDate(e.target.value)} className="border rounded-lg px-3 py-2 text-sm font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500"/>
                   )}
                   {filterType === 'range' && (
                       <div className="flex items-center gap-2">
-                          <input type="date" value={selectedRange.start} onChange={e => setSelectedRange({...selectedRange, start: e.target.value})} className="border rounded-lg px-3 py-2 text-sm font-bold text-slate-700"/>
+                          <VNDateInput type="date" value={selectedRange.start} onChange={e => setSelectedRange({...selectedRange, start: e.target.value})} className="border rounded-lg px-3 py-2 text-sm font-bold text-slate-700"/>
                           <span className="text-slate-400">-</span>
-                          <input type="date" value={selectedRange.end} onChange={e => setSelectedRange({...selectedRange, end: e.target.value})} className="border rounded-lg px-3 py-2 text-sm font-bold text-slate-700"/>
+                          <VNDateInput type="date" value={selectedRange.end} onChange={e => setSelectedRange({...selectedRange, end: e.target.value})} className="border rounded-lg px-3 py-2 text-sm font-bold text-slate-700"/>
                       </div>
                   )}
                   {filterType === 'month' && (
-                      <input type="month" value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)} className="border rounded-lg px-3 py-2 text-sm font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500"/>
+                      <VNDateInput type="month" value={selectedMonth} onChange={e => setSelectedMonth(e.target.value)} className="border rounded-lg px-3 py-2 text-sm font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500"/>
                   )}
                   {filterType === 'year' && (
                       <select value={selectedYear} onChange={e => setSelectedYear(e.target.value)} className="border rounded-lg px-3 py-2 text-sm font-bold text-slate-700 outline-none focus:ring-2 focus:ring-blue-500">
@@ -2156,7 +2157,7 @@ const AdminTimesheet = ({ users }) => {
     <div className="space-y-4">
        <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
           <span className="text-slate-500 font-bold text-sm">Xem ngày:</span>
-          <input type="date" value={viewDate} onChange={(e) => setViewDate(e.target.value)} className="border rounded-lg px-3 py-1.5 text-sm font-bold"/>
+          <VNDateInput type="date" value={viewDate} onChange={(e) => setViewDate(e.target.value)} className="border rounded-lg px-3 py-1.5 text-sm font-bold"/>
           {loading && <span className="text-blue-600 text-xs font-bold animate-pulse">Đang tải...</span>}
        </div>
        <div className="bg-white rounded-xl shadow border border-slate-200 overflow-hidden">
@@ -2268,7 +2269,7 @@ const AdminReports = ({ allTasks, roles, users }) => {
               {/* Chọn Ngày */}
               <div className="flex items-center gap-2 bg-slate-50 p-1 rounded-lg border border-slate-200">
                  <div className="p-2 text-blue-600"><Calendar size={20}/></div>
-                 <input
+                 <VNDateInput
                     type="date"
                     value={reportDate}
                     onChange={(e) => setReportDate(e.target.value)}

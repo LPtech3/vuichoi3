@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { X, Printer, Info, Trash2, Settings, BarChart3, Calendar } from 'lucide-react';
 import { fmtMoney, fmtCompact, fmtDate } from './common';
+import VNDateInput from '../VNDateInput';
 
 // ---------- Thông báo nhỏ (giống SnackBar) ----------
 export const useToast = () => {
@@ -373,14 +374,14 @@ export const StatisticsTab = ({ store, sync, toast, options }) => {
 
   const dateInput =
     filterType === 'day' ? (
-      <input
+      <VNDateInput
         type="date"
         className={inputCls + ' !w-auto'}
         value={fmtDate(date, 'yyyy-MM-dd')}
         onChange={(e) => e.target.value && setDate(new Date(e.target.value + 'T00:00:00'))}
       />
     ) : filterType === 'month' ? (
-      <input
+      <VNDateInput
         type="month"
         className={inputCls + ' !w-auto'}
         value={fmtDate(date, 'yyyy-MM')}
