@@ -1,4 +1,4 @@
-// Ứng dụng Quản Lý Dịch Vụ / Vòng tay (chuyển từ app Flutter QLDV3trochoi)
+// Ứng dụng Quản lý trò chơi trong công viên: nhà phao, câu cá, tàu lửa... (chuyển từ app Flutter QLDV3trochoi)
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Receipt, Tag, BarChart3, Gamepad2, Joystick, FerrisWheel, Ticket, Droplet, Wine, Coffee, Pizza,
@@ -536,7 +536,7 @@ const STAT_OPTIONS = {
 };
 
 // embedded: tab Hóa Đơn nằm trong thanh tab chung của trang nhân viên
-export default function BraceletApp({ onLogout, startAdmin = false, exitLabel, embedded = false, tab: tabProp = 0 }) {
+export default function GameApp({ onLogout, startAdmin = false, exitLabel, embedded = false, tab: tabProp = 0 }) {
   const [toastNode, toast] = useToast();
   // Cài Đặt Giá + Thống Kê chỉ dành cho tài khoản admin của web (mở từ tab Dịch Vụ)
   const admin = startAdmin;
@@ -594,7 +594,7 @@ export default function BraceletApp({ onLogout, startAdmin = false, exitLabel, e
 
   return (
     <AppShell
-      title="Quản Lý Nhà Phao - Câu Cá"
+      title="Quản Lý Trò Chơi"
       offline={offline}
       exitLabel={exitLabel}
       tabs={tabs}
@@ -604,7 +604,7 @@ export default function BraceletApp({ onLogout, startAdmin = false, exitLabel, e
       onToggleAdmin={undefined}
       onLogout={onLogout}
       store={store}
-      backupName="qlvongtay"
+      backupName="qltrochoi"
       allowBackup={admin}
       toast={toast}
     >

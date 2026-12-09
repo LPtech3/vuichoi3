@@ -1,4 +1,4 @@
--- Bảng dữ liệu cho 2 ứng dụng Quản lý xe (app = 'qlxe') và Quản lý vòng tay (app = 'qlvt').
+-- Bảng dữ liệu cho 2 ứng dụng Quản lý xe (app = 'qlxe') và Quản lý trò chơi (app = 'qlvt').
 -- Chạy 1 lần trong Supabase > SQL Editor.
 
 -- Cài đặt + trạng thái của từng app: danh sách xe, giá, đồ uống, mật khẩu, số đếm hóa đơn...

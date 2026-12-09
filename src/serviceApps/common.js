@@ -1,6 +1,6 @@
 // Phần dùng chung cho 2 ứng dụng chuyển từ Flutter sang web:
 //  - Quản lý xe (QLDV1)          -> tài khoản role 'app_qlxe'      -> app 'qlxe'
-//  - Quản lý vòng tay (QLDV3)    -> tài khoản role 'app_qlvongtay' -> app 'qlvt'
+//  - Quản lý trò chơi (QLDV3)    -> tài khoản role 'app_qltrochoi' -> app 'qlvt' (mã lưu dữ liệu giữ nguyên)
 // Dữ liệu lưu chung trên Supabase (cùng cơ sở dữ liệu với web quản lý):
 //  - service_kv: cài đặt + trạng thái (xe, giá, đồ uống, mật khẩu, số đếm hóa đơn...)
 //  - service_invoices: hóa đơn (thay cho Google Sheet trước đây)

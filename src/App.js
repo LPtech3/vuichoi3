@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
 import CarApp from './serviceApps/CarApp';
-import BraceletApp from './serviceApps/BraceletApp';
+import GameApp from './serviceApps/GameApp';
 import { setActor, getActor } from './serviceApps/common';
 import AdminServices from './serviceApps/AdminServices';
 import {
@@ -160,12 +160,16 @@ const sortTasksByTime = (tasks) => {
 // --- MAIN APP COMPONENT ---
 // ... (Giữ nguyên phần Imports và Utils ở trên)
 
-// --- QUYỀN DÙNG APP BÁN HÀNG (Quản lý xe / Vòng tay) ---
-// Admin > Nhân Sự: tick "Quản lý xe" / "Quản lý vòng tay" (lưu chung trong cột role).
+// --- QUYỀN DÙNG APP BÁN HÀNG (Quản lý xe / Quản lý trò chơi) ---
+// Admin > Nhân Sự: tick "Quản lý xe" / "Quản lý trò chơi" (lưu chung trong cột role).
 // Có tick thì nhân viên thấy thêm tab app đó. Tài khoản chỉ có tick app thì vào thẳng app.
-export const SERVICE_APP_ROLES = { app_qlxe: 'Quản lý xe', app_qlvongtay: 'Quản lý nhà phao - câu cá' };
+export const SERVICE_APP_ROLES = { app_qlxe: 'Quản lý xe', app_qltrochoi: 'Quản lý trò chơi' };
+// Mã quyền cũ, đọc vào thì đổi sang mã mới
+const OLD_ROLE_CODES = { app_qlvongtay: 'app_qltrochoi' };
 const isAppCode = (r) => Object.prototype.hasOwnProperty.call(SERVICE_APP_ROLES, r);
-const splitRoles = (role) => (role || '').split(',').map(r => r.trim()).filter(Boolean);
+const splitRoles = (role) => (role || '').split(',').map(r => r.trim()).filter(Boolean).map(r => OLD_ROLE_CODES[r] || r);
+// Hiện role dạng chữ dễ đọc: "Xe Điện, Quản lý xe"
+const roleText = (role, roles = []) => splitRoles(role).map(r => SERVICE_APP_ROLES[r] || (roles.find(x => x.code === r) || {}).name || r).join(', ');
 const appRolesOf = (role) => splitRoles(role).filter(isAppCode);
 const workRoleOf = (role) => splitRoles(role).filter(r => !isAppCode(r)).join(',');
 // Tài khoản chỉ dùng app (không chấm công): ẩn khỏi các màn hình nhân viên
@@ -215,7 +219,7 @@ export default function App() {
   // --- STATE MỚI: CHẾ ĐỘ QUẢN LÝ ---
   // false: Xem checklist chấm công (mặc định)
   // true: Xem dashboard quản lý
-  const [openApp, setOpenApp] = useState(null); // app bán hàng đang mở (app_qlxe / app_qlvongtay)
+  const [openApp, setOpenApp] = useState(null); // app bán hàng đang mở (app_qlxe / app_qltrochoi)
   const [staffTab, setStaffTab] = useState(null); // tab đang chọn của tài khoản không phải admin
 
   // Áp dụng tài khoản sau khi đăng nhập / mở lại phiên đã nhớ
@@ -414,7 +418,7 @@ export default function App() {
             ))}
           </div>
         )}
-        {current === 'app_qlxe' ? <CarApp key={current} onLogout={logoutService} /> : <BraceletApp key={current} onLogout={logoutService} />}
+        {current === 'app_qlxe' ? <CarApp key={current} onLogout={logoutService} /> : <GameApp key={current} onLogout={logoutService} />}
       </div>
     );
   }
@@ -501,7 +505,7 @@ export default function App() {
               const areas = splitRoles(user.role).filter(r => !r.toLowerCase().includes('manager'));
               const areaName = (code) => rolesList.find(r => r.code === code)?.name || code.toUpperCase();
               const hasCar = (user.appRoles || []).includes('app_qlxe');
-              const hasBracelet = (user.appRoles || []).includes('app_qlvongtay');
+              const hasGame = (user.appRoles || []).includes('app_qltrochoi');
               // Chỉ 1 khu vực và không phải manager: tab checklist tên là "Tiến Độ"
               const areaLabel = (code) => (areas.length === 1 && !isManager ? 'Tiến Độ' : areaName(code));
               const tabs = [
@@ -516,8 +520,8 @@ export default function App() {
                 ...(hasCar ? [
                   { id: 'car:0', icon: CarFront, label: 'Danh Sách Xe' },
                 ] : []),
-                ...(hasBracelet ? [
-                  { id: 'vt:0', icon: Receipt, label: hasCar ? 'Tạo HĐ Nhà Phao' : 'Tạo Hóa Đơn' },
+                ...(hasGame ? [
+                  { id: 'game:0', icon: Receipt, label: hasCar ? 'Tạo HĐ Trò Chơi' : 'Tạo Hóa Đơn' },
                 ] : []),
               ];
               const current = tabs.find(t => t.id === staffTab) || tabs[0];
@@ -526,7 +530,7 @@ export default function App() {
                 window.scrollTo(0, 0);
               };
               const onCar = current && current.id.startsWith('car:');
-              const onBracelet = current && current.id.startsWith('vt:');
+              const onGame = current && current.id.startsWith('game:');
               const showBar = tabs.length > 1;
               return (
                 <div className={showBar ? 'admin-bottom-pad' : ''}>
@@ -571,7 +575,7 @@ export default function App() {
                       role={current.id.slice(5)}
                       roleName={areaName(current.id.slice(5))}
                     />
-                  ) : (onCar || onBracelet) ? null : (
+                  ) : (onCar || onGame) ? null : (
                     <StaffDashboard user={user} tasks={tasksConfig} checklistData={checklistData} onUpdateLocal={setChecklistData} setNotify={notify} />
                   )}
                   {/* App bán hàng: giữ chạy nền khi chuyển tab để không phải tải lại */}
@@ -580,9 +584,9 @@ export default function App() {
                       <CarApp embedded tab={onCar ? Number(current.id.slice(4)) : 0} onLogout={logout} />
                     </div>
                   )}
-                  {hasBracelet && (
-                    <div className={onBracelet ? '' : 'hidden'}>
-                      <BraceletApp embedded tab={0} onLogout={logout} />
+                  {hasGame && (
+                    <div className={onGame ? '' : 'hidden'}>
+                      <GameApp embedded tab={0} onLogout={logout} />
                     </div>
                   )}
                 </div>
@@ -1533,7 +1537,7 @@ const AdminShiftScheduler = ({ users, roles }) => {
                >
                   <option value="">-- Chọn nhân viên --</option>
                   {users.map(u => (
-                    <option key={u.id} value={u.id}>{u.name} ({u.role})</option>
+                    <option key={u.id} value={u.id}>{u.name} ({roleText(u.role, roles)})</option>
                   ))}
                </select>
              </div>
@@ -1629,6 +1633,7 @@ const AdminShiftScheduler = ({ users, roles }) => {
 };
 // --- ADMIN DASHBOARD ---
 const ADMIN_TABS = [
+  {id: 'services', icon: CarFront, label: 'Dịch Vụ'},
   {id: 'timesheet', icon: CalendarClock, label: 'Giám Sát'},
   {id: 'statistics', icon: BarChart3, label: 'Thống Kê & Lương'},
   {id: 'reports', icon: LayoutDashboard, label: 'Tiến Độ'},
@@ -1636,10 +1641,9 @@ const ADMIN_TABS = [
   {id: 'tasks', icon: ListTodo, label: 'Cấu Hình Việc'},
   {id: 'shifts', icon: Calendar, label: 'Sắp Ca'},
   {id: 'roles', icon: Briefcase, label: 'Khu Vực'},
-  {id: 'services', icon: CarFront, label: 'Dịch Vụ'},
 ];
 const AdminDashboard = ({ users: allUsers, roles, allTasks, initialReports, onRefresh, setNotify }) => {
-  const [tab, setTab] = useState('timesheet');
+  const [tab, setTab] = useState('services');
   // Tài khoản ứng dụng bán hàng không phải nhân viên: chỉ hiện ở tab Nhân Sự
   const users = allUsers.filter(u => !isServiceAppRole(u.role));
   return (
@@ -2028,7 +2032,7 @@ const AdminStatistics = ({ users, roles }) => {
                   >
                       <option value="">-- Tất cả nhân viên --</option>
                       {users.map(u => (
-                          <option key={u.id} value={u.id}>{u.name} ({u.role})</option>
+                          <option key={u.id} value={u.id}>{u.name} ({roleText(u.role, roles)})</option>
                       ))}
                   </select>
               </div>
@@ -3312,7 +3316,7 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
   useEffect(() => {
      if (!formOpen) return;
      if(editingUser) {
-        const roleArray = editingUser.role.split(',').map(r => r.trim());
+        const roleArray = splitRoles(editingUser.role);
         const managedRoleArray = editingUser.managed_roles
           ? editingUser.managed_roles.split(',').map(r => r.trim()).filter(r => r)
           : [];
@@ -3553,7 +3557,7 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
                            />
                            <div>
                              <div className={formData.managed_users.includes(u.id) ? 'font-bold text-emerald-700' : 'text-slate-700'}>{u.name}</div>
-                             <div className="text-[10px] text-slate-400">@{u.username} • {u.role}</div>
+                             <div className="text-[10px] text-slate-400">@{u.username} • {roleText(u.role, roles)}</div>
                            </div>
                          </label>
                      ))}
@@ -3607,7 +3611,7 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
                      <td className="p-4 font-bold text-slate-700">{u.name}</td>
                      <td className="p-4">
                          <div className="flex flex-wrap gap-1">
-                             {u.role.split(',').map(r => (
+                             {splitRoles(u.role).map(r => (
                                 <span key={r} className={`px-2 py-1 rounded text-xs font-bold ${isAppCode(r) ? 'bg-blue-100 text-blue-600' : 'uppercase ' + (r.includes('admin') ? 'bg-purple-100 text-purple-600' : (r.includes('manager') ? 'bg-orange-100 text-orange-600' : 'bg-slate-100 text-slate-500'))}`}>
                                     {SERVICE_APP_ROLES[r] || roles.find(x => x.code === r)?.name || r}
                                 </span>
