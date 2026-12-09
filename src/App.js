@@ -619,31 +619,18 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
       } catch (e) { console.error(e); }
     };
 
-    const handleAttendanceCapture = async (e, type) => {
-      const file = e.target.files[0];
-      if (!file) return;
-
+    // Chấm công chỉ lấy vị trí GPS (không chụp ảnh cho nhẹ)
+    const handleAttendance = async (type) => {
       setAttLoading(true);
-      setNotify("Đang xử lý ảnh và GPS...", "info");
+      setNotify("Đang lấy vị trí GPS...", "info");
 
       try {
          const location = await getCurrentLocation();
-
-         // NÉN ẢNH
-         const compressedBlob = await processImageInput(file);
-         const fileExt = "jpg";
-         const fileName = `attendance/${user.username}_${type}_${Date.now()}.${fileExt}`;
-
-         const { error: uploadError } = await supabase.storage.from('task-images').upload(fileName, compressedBlob, { contentType: 'image/jpeg' });
-         if (uploadError) throw uploadError;
-
-         const { data: { publicUrl } } = supabase.storage.from('task-images').getPublicUrl(fileName);
 
          const { error } = await supabase.from('time_logs').insert({
              user_id: user.id,
              action_type: type,
              report_date: getTodayISO(),
-             image_url: publicUrl,
              lat: location.lat,
              lng: location.lng
          });
@@ -749,7 +736,7 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
         </div>
 
         <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200 flex flex-col md:flex-row items-center justify-between gap-4">
-           <div><h2 className="text-xl font-bold text-slate-800">Chấm công</h2><p className="text-slate-500 text-sm">Chụp ảnh selfie để vào/ra ca</p></div>
+           <div><h2 className="text-xl font-bold text-slate-800">Chấm công</h2><p className="text-slate-500 text-sm">Bấm để vào/ra ca (cần bật định vị GPS)</p></div>
 
            {attLoading ? (
              <div className="flex items-center gap-2 text-blue-600 font-bold bg-blue-50 px-6 py-3 rounded-xl animate-pulse">
@@ -758,17 +745,14 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
            ) : (
              <div className="flex gap-3">
                 <div className="relative">
-                   {/* CAPTURE="USER" forces Front Camera on mobile */}
-                   <input type="file" accept="image/*" capture="user" id="att-in" disabled={!!attendance.in} onChange={(e) => handleAttendanceCapture(e, 'check_in')} />
-                   <label htmlFor="att-in" className={`px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 cursor-pointer transition-all ${attendance.in ? 'bg-slate-100 text-slate-400 cursor-not-allowed pointer-events-none' : 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-500/30'}`}>
+                   <button type="button" disabled={!!attendance.in} onClick={() => handleAttendance('check_in')} className={`px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 cursor-pointer transition-all ${attendance.in ? 'bg-slate-100 text-slate-400 cursor-not-allowed pointer-events-none' : 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-500/30'}`}>
                      <MapPin size={18} /> {attendance.in ? `Vào: ${attendance.in}` : 'Check In'}
-                   </label>
+                   </button>
                 </div>
                 <div className="relative">
-                   <input type="file" accept="image/*" capture="user" id="att-out" disabled={!attendance.in || !!attendance.out} onChange={(e) => handleAttendanceCapture(e, 'check_out')} />
-                   <label htmlFor="att-out" className={`px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 cursor-pointer transition-all ${attendance.out ? 'bg-slate-100 text-slate-400 pointer-events-none' : (!attendance.in ? 'opacity-50 cursor-not-allowed pointer-events-none' : 'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100')}`}>
+                   <button type="button" disabled={!attendance.in || !!attendance.out} onClick={() => handleAttendance('check_out')} className={`px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 cursor-pointer transition-all ${attendance.out ? 'bg-slate-100 text-slate-400 pointer-events-none' : (!attendance.in ? 'opacity-50 cursor-not-allowed pointer-events-none' : 'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100')}`}>
                      <LogOut size={18} /> {attendance.out ? `Ra: ${attendance.out}` : 'Check Out'}
-                   </label>
+                   </button>
                 </div>
              </div>
            )}
@@ -988,7 +972,7 @@ const AdminHistoryLog = ({ users, roles }) => {
                   <th className="p-4">Nhân viên</th>
                   <th className="p-4">Khu vực</th>
                   <th className="p-4">Hành động</th>
-                  <th className="p-4">Hình ảnh</th>
+                  <th className="p-4">Vị trí</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-50">
@@ -1017,11 +1001,11 @@ const AdminHistoryLog = ({ users, roles }) => {
                       )}
                     </td>
                     <td className="p-4">
-                       {log.image_url ? (
-                         <a href={log.image_url} target="_blank" rel="noreferrer" className="block w-12 h-12 rounded-lg overflow-hidden border border-slate-200 hover:scale-110 transition-transform">
-                            <img src={log.image_url} alt="check" className="w-full h-full object-cover"/>
+                       {log.lat ? (
+                         <a href={`https://maps.google.com/?q=${log.lat},${log.lng}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-blue-600 font-bold hover:underline">
+                            <MapPin size={14}/> Xem Map
                          </a>
-                       ) : <span className="text-slate-300 text-xs">Không ảnh</span>}
+                       ) : <span className="text-slate-300 text-xs">Không có GPS</span>}
                     </td>
                   </tr>
                 ))}
@@ -1120,7 +1104,7 @@ const ManagerDashboard = ({ users, roles, allTasks, initialReports, onRefresh, s
             activeTab === 'reports' ? 'bg-emerald-100 text-emerald-700' : 'hover:bg-slate-100 text-slate-600'
           }`}
         >
-          <LayoutDashboard size={18} /> Tiến Độ (Ảnh)
+          <LayoutDashboard size={18} /> Tiến Độ
         </button>
 
         <button
@@ -1607,27 +1591,42 @@ const AdminShiftScheduler = ({ users, roles }) => {
   );
 };
 // --- ADMIN DASHBOARD ---
+const ADMIN_TABS = [
+  {id: 'timesheet', icon: CalendarClock, label: 'Giám Sát'},
+  {id: 'statistics', icon: BarChart3, label: 'Thống Kê & Lương'},
+  {id: 'reports', icon: LayoutDashboard, label: 'Tiến Độ'},
+  {id: 'users', icon: Users, label: 'Nhân Sự'},
+  {id: 'tasks', icon: ListTodo, label: 'Cấu Hình Việc'},
+  {id: 'shifts', icon: Calendar, label: 'Sắp Ca'},
+  {id: 'roles', icon: Briefcase, label: 'Khu Vực'},
+  {id: 'services', icon: CarFront, label: 'Dịch Vụ'},
+];
 const AdminDashboard = ({ users: allUsers, roles, allTasks, initialReports, onRefresh, setNotify }) => {
   const [tab, setTab] = useState('timesheet');
   // Tài khoản ứng dụng bán hàng không phải nhân viên: chỉ hiện ở tab Nhân Sự
   const users = allUsers.filter(u => !isServiceAppRole(u.role));
   return (
     <div>
-      <div className="grid grid-cols-4 gap-1 mb-6 sm:flex sm:flex-wrap sm:gap-x-1 sm:border-b sm:border-slate-200">
-        {[
-           {id: 'timesheet', icon: CalendarClock, label: 'Giám Sát'},
-           {id: 'statistics', icon: BarChart3, label: 'Thống Kê & Lương'},
-           {id: 'reports', icon: LayoutDashboard, label: 'Tiến Độ (Ảnh)'},
-           {id: 'users', icon: Users, label: 'Nhân Sự'},
-           {id: 'tasks', icon: ListTodo, label: 'Cấu Hình Việc'},
-           {id: 'shifts', icon: Calendar, label: 'Sắp Ca'}, // <--- THÊM DÒNG NÀY
-           {id: 'roles', icon: Briefcase, label: 'Khu Vực'},
-           {id: 'services', icon: CarFront, label: 'Dịch Vụ'}
-        ].map(t => (
-           <button key={t.id} onClick={() => setTab(t.id)} className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1 py-2 sm:px-3 sm:py-3 font-bold text-[11px] leading-tight text-center sm:text-sm sm:whitespace-nowrap transition-all rounded-lg sm:rounded-none border-b-2 ${tab === t.id ? 'border-blue-600 text-blue-600 bg-blue-50 sm:bg-transparent' : 'border-transparent text-slate-500 hover:text-slate-800'}`}><t.icon size={18}/> {t.label}</button>
+      {/* Máy tính: tab ở trên */}
+      <div className="hidden lg:flex flex-wrap gap-x-1 mb-6 border-b border-slate-200">
+        {ADMIN_TABS.map(t => (
+           <button key={t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-2 px-3 py-3 font-bold text-sm whitespace-nowrap transition-all border-b-2 ${tab === t.id ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'}`}><t.icon size={18}/> {t.label}</button>
         ))}
-        <button onClick={onRefresh} className="ml-auto p-2 text-slate-400 hover:text-blue-600"><RefreshCcw size={18}/></button>
+        <button onClick={onRefresh} className="ml-auto p-2 text-slate-400 hover:text-blue-600" title="Tải lại"><RefreshCcw size={18}/></button>
       </div>
+      {/* Điện thoại / máy tính bảng: tên tab + nút tải lại ở trên, thanh tab cố định ở cuối trang, trượt ngang */}
+      <div className="lg:hidden flex items-center justify-between mb-4">
+        <h2 className="font-bold text-lg text-slate-800">{ADMIN_TABS.find(t => t.id === tab)?.label}</h2>
+        <button onClick={onRefresh} className="p-2 text-slate-400 hover:text-blue-600" title="Tải lại"><RefreshCcw size={18}/></button>
+      </div>
+      <nav className="lg:hidden fixed inset-x-0 bottom-0 z-40 flex overflow-x-auto border-t border-slate-200 bg-white shadow-[0_-2px_8px_rgba(0,0,0,0.05)]" style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}>
+        {ADMIN_TABS.map(t => (
+           <button key={t.id} onClick={() => { setTab(t.id); window.scrollTo(0, 0); }} className={`flex min-w-[76px] flex-1 flex-col items-center gap-0.5 py-2 text-[11px] font-semibold whitespace-nowrap ${tab === t.id ? 'text-blue-600' : 'text-slate-500'}`}>
+             <t.icon size={20}/> {t.label}
+           </button>
+        ))}
+      </nav>
+      <div className="lg:hidden h-16" />
       {tab === 'timesheet' && <AdminTimesheet users={users} />}
       {tab === 'statistics' && <AdminStatistics users={users} roles={roles} />}
       {tab === 'reports' && <AdminReports allTasks={allTasks} roles={roles} users={users} />}
@@ -2133,7 +2132,6 @@ const AdminTimesheet = ({ users }) => {
                <th className="p-4">Thời gian</th>
                <th className="p-4">Nhân viên</th>
                <th className="p-4">Hành động</th>
-               <th className="p-4">Ảnh Check-in</th>
                <th className="p-4">Vị trí (Map)</th>
              </tr>
            </thead>
@@ -2148,15 +2146,8 @@ const AdminTimesheet = ({ users }) => {
                     </span>
                  </td>
                  <td className="p-4">
-                    {log.image_url ? (
-                        <a href={log.image_url} target="_blank" rel="noreferrer" className="block w-12 h-12 rounded overflow-hidden border border-slate-200 hover:scale-150 transition-transform">
-                             <img src={log.image_url} alt="checkin" className="w-full h-full object-cover" />
-                        </a>
-                    ) : '-'}
-                 </td>
-                 <td className="p-4">
                     {log.lat ? (
-                       <a href={`http://maps.google.com/?q=${log.lat},${log.lng}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-blue-600 font-bold hover:underline">
+                       <a href={`https://maps.google.com/?q=${log.lat},${log.lng}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-blue-600 font-bold hover:underline">
                           <MapPin size={14}/> Xem Map
                        </a>
                     ) : <span className="text-slate-400 text-xs">Không có GPS</span>}
