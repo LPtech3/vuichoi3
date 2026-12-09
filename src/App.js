@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
 import CarApp from './serviceApps/CarApp';
 import BraceletApp from './serviceApps/BraceletApp';
+import AdminServices from './serviceApps/AdminServices';
 import {
   User, Lock, LogOut, RefreshCcw, Camera, Trash2,
   CheckCircle2, Clock, Send, Loader2,
@@ -9,7 +10,7 @@ import {
   Users, ListTodo, Image as ImageIcon, MapPin, Briefcase,
   CalendarClock, AlertTriangle, AlertCircle,
   Edit3, Key, Save, BarChart3, TrendingUp, DollarSign, Calendar, Filter, ChevronRight,
-  Eye, EyeOff, UserCog, Layers, Settings // <--- Thêm vào đây
+  Eye, EyeOff, UserCog, Layers, Settings, CarFront // <--- Thêm vào đây
 } from 'lucide-react';
 
 // --- STYLES ---
@@ -1528,7 +1529,8 @@ const AdminDashboard = ({ users: allUsers, roles, allTasks, initialReports, onRe
            {id: 'users', icon: Users, label: 'Nhân Sự'},
            {id: 'tasks', icon: ListTodo, label: 'Cấu Hình Việc'},
            {id: 'shifts', icon: Calendar, label: 'Sắp Ca'}, // <--- THÊM DÒNG NÀY
-           {id: 'roles', icon: Briefcase, label: 'Khu Vực'}
+           {id: 'roles', icon: Briefcase, label: 'Khu Vực'},
+           {id: 'services', icon: CarFront, label: 'Dịch Vụ'}
         ].map(t => (
            <button key={t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-2 px-4 py-3 font-bold text-sm whitespace-nowrap transition-all border-b-2 ${tab === t.id ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'}`}><t.icon size={18}/> {t.label}</button>
         ))}
@@ -1540,6 +1542,7 @@ const AdminDashboard = ({ users: allUsers, roles, allTasks, initialReports, onRe
       {tab === 'users' && <AdminUserManager users={allUsers} roles={roles} onRefresh={onRefresh} setNotify={setNotify} />}
       {tab === 'tasks' && <AdminTaskManager allTasks={allTasks} roles={roles} onRefresh={onRefresh} setNotify={setNotify} />}
       {tab === 'shifts' && <AdminShiftScheduler users={users} roles={roles} setNotify={setNotify} />}
+      {tab === 'services' && <AdminServices />}
       {tab === 'roles' && <AdminRoleManager roles={roles} allTasks={allTasks} onRefresh={onRefresh} setNotify={setNotify} />}
     </div>
   );

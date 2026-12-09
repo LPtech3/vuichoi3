@@ -8,23 +8,13 @@ import {
 import { createStore, createInvoiceIdGenerator, createSyncService, fmtMoney, fmtDate, localIso, sameDay, uid } from './common';
 import {
   useToast, Modal, Btn, Field, inputCls, usePasswordPrompt, BillModal, BillPaper, BillText, BillRow, BillDash, BillDots,
-  BillFooter, StatisticsTab, DetailRow,
+  BillFooter, StatisticsTab, DetailRow, useCloudStore, CloudLoading,
 } from './ui';
 import { AppShell } from './shell';
 
 const store = createStore('qlxe');
 const ids = createInvoiceIdGenerator(store, 'HD1');
-const sync = createSyncService(store, (inv) => ({
-  id: inv.id,
-  date: fmtDate(inv.date, 'yyyy-MM-dd HH:mm:ss'),
-  duration: String(inv.duration),
-  amount: String(inv.amount),
-  discountPercent: String(inv.discountPercent),
-  finalAmount: String(inv.finalAmount),
-  carId: inv.carId ?? 'N/A',
-  carTypeName: inv.carTypeName,
-  note: inv.note ?? '',
-}));
+const sync = createSyncService(store);
 
 const DRINK_TYPE = 'Hóa đơn đồ uống';
 
@@ -875,10 +865,11 @@ const STAT_OPTIONS = {
   unitLabel: 'thuê',
 };
 
-export default function CarApp({ onLogout }) {
+export default function CarApp({ onLogout, startAdmin = false, exitLabel }) {
   const [toastNode, toast] = useToast();
   const [pwNode, askPw] = usePasswordPrompt();
-  const [admin, setAdmin] = useState(false);
+  const [admin, setAdmin] = useState(startAdmin);
+  const { ready, offline, rev } = useCloudStore(store, sync);
   const [tab, setTab] = useState(0);
   const [bill, setBill] = useState(null);
   const [drinks, setDrinks] = useState(false);
@@ -911,9 +902,13 @@ export default function CarApp({ onLogout }) {
     return admin ? [...base, { label: 'Cài Đặt Giá', icon: Tag }, { label: 'Thống Kê', icon: BarChart3 }] : base;
   }, [admin]);
 
+  if (!ready) return <CloudLoading />;
+
   return (
     <AppShell
       title="Quản Lý Xe Điện Trẻ Em"
+      offline={offline}
+      exitLabel={exitLabel}
       tabs={tabs}
       active={tab}
       setActive={(i) => { setTab(i); setDrinks(false); }}
@@ -929,10 +924,10 @@ export default function CarApp({ onLogout }) {
         <DrinkOrderScreen onBack={() => setDrinks(false)} toast={toast} showBill={setBill} askAdmin={askAdmin} />
       ) : (
         <>
-          {tab === 0 && <CarListTab toast={toast} showBill={setBill} openDrinks={() => setDrinks(true)} />}
-          {tab === 1 && <InvoiceTab showBill={setBill} />}
+          {tab === 0 && <CarListTab key={rev} toast={toast} showBill={setBill} openDrinks={() => setDrinks(true)} />}
+          {tab === 1 && <InvoiceTab key={rev} showBill={setBill} />}
           {tab === 2 && admin && <PricingTab toast={toast} />}
-          {tab === 3 && admin && <StatisticsTab store={store} sync={sync} toast={toast} options={STAT_OPTIONS} />}
+          {tab === 3 && admin && <StatisticsTab key={rev} store={store} sync={sync} toast={toast} options={STAT_OPTIONS} />}
         </>
       )}
       <BillModal bill={bill} onClose={() => setBill(null)} />

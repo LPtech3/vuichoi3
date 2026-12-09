@@ -7,26 +7,14 @@ import {
 import { createStore, createInvoiceIdGenerator, createSyncService, fmtMoney, fmtDate, localIso, sameDay, uid } from './common';
 import {
   useToast, Modal, Btn, Field, inputCls, usePasswordPrompt, BillModal, BillPaper, BillText, BillRow, BillDash, BillDots,
-  BillFooter, StatisticsTab, DetailRow,
+  BillFooter, StatisticsTab, DetailRow, useCloudStore, CloudLoading,
 } from './ui';
 import { AppShell } from './shell';
 import { SectionTitle, ColorPicker } from './CarApp';
 
 const store = createStore('qlvt');
 const ids = createInvoiceIdGenerator(store, 'HD2');
-const sync = createSyncService(store, (inv) => ({
-  id: inv.id,
-  date: fmtDate(inv.date, 'yyyy-MM-dd HH:mm:ss'),
-  quantity: String(inv.quantity),
-  duration: String(inv.duration || 0),
-  amount: String(inv.amount),
-  discountPercent: String(inv.discountPercent),
-  finalAmount: String(inv.finalAmount),
-  carId: inv.carId ?? 'N/A',
-  carName: inv.carId ?? 'N/A',
-  carTypeName: inv.carTypeName,
-  note: inv.note ?? '',
-}));
+const sync = createSyncService(store);
 
 const ICONS = { game: Gamepad2, video: Joystick, attraction: FerrisWheel, ticket: Ticket, water: Droplet, bar: Wine, drink: Coffee, food: Pizza };
 const ICON_KEYS = Object.keys(ICONS);
@@ -543,10 +531,11 @@ const STAT_OPTIONS = {
   unitLabel: 'thuê',
 };
 
-export default function BraceletApp({ onLogout }) {
+export default function BraceletApp({ onLogout, startAdmin = false, exitLabel }) {
   const [toastNode, toast] = useToast();
   const [pwNode, askPw] = usePasswordPrompt();
-  const [admin, setAdmin] = useState(false);
+  const [admin, setAdmin] = useState(startAdmin);
+  const { ready, offline, rev } = useCloudStore(store, sync);
   const [tab, setTab] = useState(0);
   const [bill, setBill] = useState(null);
   const [creating, setCreating] = useState(false);
@@ -574,9 +563,13 @@ export default function BraceletApp({ onLogout }) {
     return admin ? [...base, { label: 'Cài Đặt Giá', icon: Tag }, { label: 'Thống Kê', icon: BarChart3 }] : base;
   }, [admin]);
 
+  if (!ready) return <CloudLoading />;
+
   return (
     <AppShell
       title="Quản Lý Dịch Vụ"
+      offline={offline}
+      exitLabel={exitLabel}
       tabs={tabs}
       active={tab}
       setActive={(i) => { setTab(i); setCreating(false); }}
@@ -597,9 +590,9 @@ export default function BraceletApp({ onLogout }) {
         />
       ) : (
         <>
-          {tab === 0 && <CombinedTab key={listKey} showBill={setBill} openCreate={() => setCreating(true)} />}
+          {tab === 0 && <CombinedTab key={`${listKey}-${rev}`} showBill={setBill} openCreate={() => setCreating(true)} />}
           {tab === 1 && admin && <PricingTab toast={toast} />}
-          {tab === 2 && admin && <StatisticsTab store={store} sync={sync} toast={toast} options={STAT_OPTIONS} />}
+          {tab === 2 && admin && <StatisticsTab key={rev} store={store} sync={sync} toast={toast} options={STAT_OPTIONS} />}
         </>
       )}
       <BillModal bill={bill} onClose={() => setBill(null)} />

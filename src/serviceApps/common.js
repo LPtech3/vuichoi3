@@ -1,30 +1,157 @@
 // Phần dùng chung cho 2 ứng dụng chuyển từ Flutter sang web:
-//  - Quản lý xe (QLDV1)          -> tài khoản role 'app_qlxe'
-//  - Quản lý vòng tay (QLDV3)    -> tài khoản role 'app_qlvongtay'
-// Dữ liệu lưu trong trình duyệt của từng máy (giống SharedPreferences trên app cũ)
-// và đồng bộ hóa đơn lên Google Sheet qua Google Apps Script như trước.
+//  - Quản lý xe (QLDV1)          -> tài khoản role 'app_qlxe'      -> app 'qlxe'
+//  - Quản lý vòng tay (QLDV3)    -> tài khoản role 'app_qlvongtay' -> app 'qlvt'
+// Dữ liệu lưu chung trên Supabase (cùng cơ sở dữ liệu với web quản lý):
+//  - service_kv: cài đặt + trạng thái (xe, giá, đồ uống, mật khẩu, số đếm hóa đơn...)
+//  - service_invoices: hóa đơn (thay cho Google Sheet trước đây)
+// localStorage chỉ còn là bộ nhớ tạm để app chạy được khi mất mạng.
+import { supabase } from '../supabaseClient';
 
-export const DEFAULT_SCRIPT_URL =
-  'https://script.google.com/macros/s/AKfycbzoKZkZopBhAcDCBOXUEi7ZTT5xKRooWZshGma54I3AMDUsE4d3Mhz8ZNF00xPJpEsl/exec';
+// Các khóa chỉ để ở máy: hóa đơn nằm ở bảng service_invoices riêng.
+const LOCAL_ONLY = new Set(['invoices', 'unsynced_invoices', 'pending_kv', 'google_script_url']);
+
+export const invoiceRow = (app, inv) => ({
+  app,
+  id: inv.id,
+  inv_date: new Date(inv.date).toISOString(),
+  final_amount: Number(inv.finalAmount) || 0,
+  data: inv,
+});
 
 // ---------- Lưu trữ theo từng app ----------
 export const createStore = (prefix) => {
+  const app = prefix;
   const k = (key) => `${prefix}.${key}`;
-  return {
-    get(key, fallback = null) {
-      try {
-        const raw = localStorage.getItem(k(key));
-        return raw === null ? fallback : JSON.parse(raw);
-      } catch {
-        return fallback;
-      }
-    },
+  const readLocal = (key, fallback = null) => {
+    try {
+      const raw = localStorage.getItem(k(key));
+      return raw === null ? fallback : JSON.parse(raw);
+    } catch {
+      return fallback;
+    }
+  };
+  const writeLocal = (key, value) => localStorage.setItem(k(key), JSON.stringify(value));
+
+  const listeners = new Set();
+  const notify = (key) => listeners.forEach((fn) => fn(key));
+  const lastLocalWrite = {}; // key -> thời điểm ghi ở máy này (bỏ qua tiếng vọng realtime)
+  const timers = {};
+  let channel = null;
+
+  const markPending = (key, on) => {
+    const p = new Set(readLocal('pending_kv', []));
+    if (on) p.add(key);
+    else p.delete(key);
+    writeLocal('pending_kv', [...p]);
+  };
+
+  const pushKey = async (key) => {
+    const value = readLocal(key, null);
+    const { error } = await supabase
+      .from('service_kv')
+      .upsert({ app, key, value, updated_at: new Date().toISOString() });
+    markPending(key, !!error);
+    return !error;
+  };
+
+  const pushPending = async () => {
+    for (const key of readLocal('pending_kv', [])) await pushKey(key);
+  };
+
+  const store = {
+    app,
+    get: readLocal,
     set(key, value) {
-      localStorage.setItem(k(key), JSON.stringify(value));
+      writeLocal(key, value);
+      if (LOCAL_ONLY.has(key)) return;
+      lastLocalWrite[key] = Date.now();
+      markPending(key, true);
+      clearTimeout(timers[key]);
+      timers[key] = setTimeout(() => pushKey(key), 250);
     },
     remove(key) {
       localStorage.removeItem(k(key));
+      if (LOCAL_ONLY.has(key)) return;
+      lastLocalWrite[key] = Date.now();
+      supabase.from('service_kv').delete().match({ app, key }).then(() => {});
     },
+    subscribe(fn) {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+
+    // Gọi 1 lần khi mở app: lấy dữ liệu chung từ Supabase về máy.
+    async init() {
+      await pushPending();
+      const { data, error } = await supabase.from('service_kv').select('key,value').eq('app', app);
+      if (error) return { offline: true };
+      const pending = new Set(readLocal('pending_kv', []));
+      if (!data.length) {
+        // Lần đầu: đưa dữ liệu đang có ở máy này lên chung
+        const rows = Object.keys(this.exportAll())
+          .filter((key) => !LOCAL_ONLY.has(key))
+          .map((key) => ({ app, key, value: readLocal(key, null) }));
+        if (rows.length) await supabase.from('service_kv').upsert(rows);
+        const localInv = readLocal('invoices', []);
+        if (localInv.length) await supabase.from('service_invoices').upsert(localInv.map((i) => invoiceRow(app, i)));
+      } else {
+        data.forEach((r) => {
+          if (!pending.has(r.key)) writeLocal(r.key, r.value);
+        });
+      }
+      // Hóa đơn: giữ ở máy 2 ngày gần nhất + hóa đơn chưa gửi được
+      const from = new Date();
+      from.setDate(from.getDate() - 1);
+      from.setHours(0, 0, 0, 0);
+      const inv = await supabase
+        .from('service_invoices')
+        .select('data')
+        .eq('app', app)
+        .gte('inv_date', from.toISOString());
+      if (!inv.error) {
+        const cloud = inv.data.map((r) => r.data);
+        const ids = new Set(cloud.map((i) => i.id));
+        const unsynced = readLocal('unsynced_invoices', []).filter((i) => !ids.has(i.id));
+        writeLocal('invoices', [...cloud, ...unsynced].sort((a, b) => new Date(a.date) - new Date(b.date)));
+      }
+      this.listen();
+      return { offline: false };
+    },
+
+    // Nhận thay đổi từ máy khác / từ admin ngay lập tức
+    listen() {
+      if (channel) return;
+      channel = supabase
+        .channel(`service_kv_${app}_${Math.random().toString(36).slice(2)}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'service_kv', filter: `app=eq.${app}` }, (p) => {
+          const row = p.new && p.new.key ? p.new : null;
+          if (!row) return;
+          if (Date.now() - (lastLocalWrite[row.key] || 0) < 3000) return;
+          if (new Set(readLocal('pending_kv', [])).has(row.key)) return;
+          if (JSON.stringify(readLocal(row.key, null)) === JSON.stringify(row.value)) return;
+          writeLocal(row.key, row.value);
+          notify(row.key);
+        })
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'service_invoices', filter: `app=eq.${app}` }, (p) => {
+          const list = readLocal('invoices', []);
+          if (p.eventType === 'DELETE') {
+            const id = p.old && p.old.id;
+            if (!id || !list.some((i) => i.id === id)) return;
+            writeLocal('invoices', list.filter((i) => i.id !== id));
+          } else {
+            const inv = p.new && p.new.data;
+            if (!inv || list.some((i) => i.id === inv.id && JSON.stringify(i) === JSON.stringify(inv))) return;
+            writeLocal('invoices', [...list.filter((i) => i.id !== inv.id), inv]);
+          }
+          notify('invoices');
+        })
+        .subscribe();
+    },
+    stop() {
+      if (channel) supabase.removeChannel(channel);
+      channel = null;
+    },
+
     exportAll() {
       const out = {};
       for (let i = 0; i < localStorage.length; i++) {
@@ -33,7 +160,8 @@ export const createStore = (prefix) => {
       }
       return out;
     },
-    importAll(data) {
+    // Phục hồi từ file sao lưu: ghi vào máy rồi đưa lên Supabase
+    async importAll(data) {
       const toRemove = [];
       for (let i = 0; i < localStorage.length; i++) {
         const full = localStorage.key(i);
@@ -41,8 +169,18 @@ export const createStore = (prefix) => {
       }
       toRemove.forEach((x) => localStorage.removeItem(x));
       Object.entries(data).forEach(([key, raw]) => localStorage.setItem(k(key), raw));
+      const rows = Object.keys(data)
+        .filter((key) => !LOCAL_ONLY.has(key))
+        .map((key) => ({ app, key, value: readLocal(key, null) }));
+      if (rows.length) {
+        const { error } = await supabase.from('service_kv').upsert(rows);
+        if (error) throw new Error('Không lưu được lên máy chủ: ' + error.message);
+      }
+      const inv = readLocal('invoices', []);
+      if (inv.length) await supabase.from('service_invoices').upsert(inv.map((i) => invoiceRow(app, i)));
     },
   };
+  return store;
 };
 
 // ---------- Định dạng ----------
@@ -106,28 +244,10 @@ export const createInvoiceIdGenerator = (store, prefix) => {
   };
 };
 
-// ---------- Đồng bộ Google Sheet ----------
-// Apps Script đọc e.parameter nên gửi dạng form-urlencoded.
-// Dùng no-cors: trình duyệt không đọc được phản hồi, nhưng nếu lỗi mạng
-// fetch sẽ ném lỗi -> đưa vào hàng đợi để gửi lại sau.
-const postForm = async (url, body) => {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 20000);
-  try {
-    await fetch(url, {
-      method: 'POST',
-      mode: 'no-cors',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: new URLSearchParams(body).toString(),
-      signal: ctrl.signal,
-    });
-  } finally {
-    clearTimeout(t);
-  }
-};
-
-export const createSyncService = (store, toSheetBody) => {
-  const getUrl = () => store.get('google_script_url', null) || DEFAULT_SCRIPT_URL;
+// ---------- Lưu hóa đơn lên Supabase ----------
+// Mất mạng thì đưa vào hàng đợi, có mạng lại sẽ gửi tiếp.
+export const createSyncService = (store) => {
+  const app = store.app;
   const queueKey = 'unsynced_invoices';
 
   const enqueue = (invoice) => {
@@ -139,9 +259,9 @@ export const createSyncService = (store, toSheetBody) => {
   };
 
   const syncInvoice = async (invoice) => {
-    if (!navigator.onLine) return enqueue(invoice);
     try {
-      await postForm(getUrl(), toSheetBody(invoice));
+      const { error } = await supabase.from('service_invoices').upsert(invoiceRow(app, invoice));
+      if (error) enqueue(invoice);
     } catch {
       enqueue(invoice);
     }
@@ -149,29 +269,46 @@ export const createSyncService = (store, toSheetBody) => {
 
   const syncUnsynced = async () => {
     const q = store.get(queueKey, []);
-    if (!q.length || !navigator.onLine) return;
+    if (!q.length) return;
     const existing = new Set(store.get('invoices', []).map((i) => i.id));
-    const done = new Set();
-    for (const inv of q) {
-      if (!existing.has(inv.id)) {
-        done.add(inv.id);
-        continue;
+    const rows = q.filter((inv) => existing.has(inv.id)).map((inv) => invoiceRow(app, inv));
+    try {
+      if (rows.length) {
+        const { error } = await supabase.from('service_invoices').upsert(rows);
+        if (error) return;
       }
-      try {
-        await postForm(getUrl(), toSheetBody(inv));
-        done.add(inv.id);
-      } catch {
-        /* thử lại lần sau */
-      }
+      const sent = new Set(q.map((x) => x.id));
+      store.set(queueKey, store.get(queueKey, []).filter((x) => !sent.has(x.id)));
+    } catch {
+      /* thử lại lần sau */
     }
-    if (done.size) store.set(queueKey, store.get(queueKey, []).filter((x) => !done.has(x.id)));
   };
 
-  const deleteInvoice = (invoice) => {
-    postForm(getUrl(), { action: 'delete', id: invoice.id, date: invoice.date }).catch(() => {});
+  const deleteInvoice = async (invoice) => {
+    const { error } = await supabase.from('service_invoices').delete().match({ app, id: invoice.id });
+    if (error) throw new Error(error.message);
   };
 
-  return { syncInvoice, syncUnsynced, deleteInvoice, getUrl };
+  // Lấy hóa đơn trong khoảng thời gian (dùng cho thống kê tháng / năm)
+  const fetchRange = async (from, to) => {
+    const out = [];
+    for (let offset = 0; ; offset += 1000) {
+      const { data, error } = await supabase
+        .from('service_invoices')
+        .select('data')
+        .eq('app', app)
+        .gte('inv_date', from.toISOString())
+        .lt('inv_date', to.toISOString())
+        .order('inv_date')
+        .range(offset, offset + 999);
+      if (error) throw new Error(error.message);
+      out.push(...data.map((r) => r.data));
+      if (data.length < 1000) break;
+    }
+    return out;
+  };
+
+  return { syncInvoice, syncUnsynced, deleteInvoice, fetchRange };
 };
 
 // ---------- Sao lưu / phục hồi ----------

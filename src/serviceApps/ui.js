@@ -301,6 +301,30 @@ export const StatisticsTab = ({ store, sync, toast, options }) => {
   const [all, setAll] = useState(() => store.get('invoices', []));
   const [filterType, setFilterType] = useState('day');
   const [date, setDate] = useState(new Date());
+  const [loading, setLoading] = useState(false);
+
+  // Lấy hóa đơn của ngày / tháng / năm đang xem từ Supabase
+  const rangeKey = `${filterType}-${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
+  useEffect(() => {
+    let alive = true;
+    const y = date.getFullYear();
+    const m = date.getMonth();
+    const from = filterType === 'year' ? new Date(y, 0, 1) : filterType === 'month' ? new Date(y, m, 1) : new Date(y, m, date.getDate());
+    const to = filterType === 'year' ? new Date(y + 1, 0, 1) : filterType === 'month' ? new Date(y, m + 1, 1) : new Date(y, m, date.getDate() + 1);
+    setLoading(true);
+    sync
+      .fetchRange(from, to)
+      .then((list) => {
+        if (!alive) return;
+        const ids = new Set(list.map((i) => i.id));
+        const extra = store.get('unsynced_invoices', []).filter((i) => !ids.has(i.id));
+        setAll([...list, ...extra]);
+      })
+      .catch(() => alive && toast('Không tải được dữ liệu từ máy chủ, đang hiện dữ liệu trên máy.', 'warn'))
+      .finally(() => alive && setLoading(false));
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rangeKey]);
   const [detail, setDetail] = useState(null);
   const [report, setReport] = useState(false);
   const [pwNode, askPw] = usePasswordPrompt();
@@ -324,10 +348,13 @@ export const StatisticsTab = ({ store, sync, toast, options }) => {
     if (pw === null) return;
     if (pw !== store.get('delete_password', '')) return toast('Mật khẩu không đúng!', 'error');
     if (!navigator.onLine) return toast('Không có kết nối internet để thực hiện xóa.', 'warn');
-    sync.deleteInvoice(inv);
-    const next = store.get('invoices', []).filter((i) => i.id !== inv.id);
-    store.set('invoices', next);
-    setAll(next);
+    try {
+      await sync.deleteInvoice(inv);
+    } catch {
+      return toast('Xóa không thành công, thử lại sau.', 'error');
+    }
+    store.set('invoices', store.get('invoices', []).filter((i) => i.id !== inv.id));
+    setAll((list) => list.filter((i) => i.id !== inv.id));
     toast(`Đã xóa hóa đơn #${inv.id.substring(0, 6)}.`);
   };
 
@@ -389,6 +416,7 @@ export const StatisticsTab = ({ store, sync, toast, options }) => {
         </button>
       </div>
 
+      {loading && <p className="text-center text-slate-400 text-sm py-2">Đang tải...</p>}
       {filtered.length === 0 ? (
         <p className="text-center text-slate-500 py-16">Không có dữ liệu cho khoảng thời gian này.</p>
       ) : (
@@ -601,3 +629,43 @@ const ReportScreen = ({ invoices, filterType, date, options, onClose }) => {
     </Modal>
   );
 };
+
+// ---------- Tải dữ liệu chung từ Supabase khi mở app ----------
+// rev tăng mỗi khi máy khác (hoặc admin) đổi dữ liệu -> màn hình vẽ lại với dữ liệu mới.
+export const useCloudStore = (store, sync) => {
+  const [ready, setReady] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [rev, setRev] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    store
+      .init()
+      .then((r) => {
+        if (!alive) return;
+        setOffline(r.offline);
+        setReady(true);
+        sync.syncUnsynced();
+      })
+      .catch(() => alive && (setOffline(true), setReady(true)));
+    const off = store.subscribe(() => setRev((n) => n + 1));
+    const onOnline = () => {
+      store.init().then((r) => { setOffline(r.offline); setRev((n) => n + 1); });
+      sync.syncUnsynced();
+    };
+    window.addEventListener('online', onOnline);
+    return () => {
+      alive = false;
+      off();
+      store.stop();
+      window.removeEventListener('online', onOnline);
+    };
+  }, [store, sync]);
+  return { ready, offline, rev };
+};
+
+export const CloudLoading = () => (
+  <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-500 gap-3">
+    <span className="w-6 h-6 border-4 border-blue-500 border-t-transparent rounded-full animate-spin" />
+    Đang tải dữ liệu...
+  </div>
+);

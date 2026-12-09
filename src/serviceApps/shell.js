@@ -12,6 +12,8 @@ export const AppShell = ({
   isAdmin,
   onToggleAdmin,
   onLogout,
+  exitLabel,
+  offline,
   store,
   backupName,
   allowBackup,
@@ -26,7 +28,7 @@ export const AppShell = ({
     if (!file) return;
     try {
       const data = await readBackupFile(file);
-      store.importAll(data);
+      await store.importAll(data);
       toast('Phục hồi dữ liệu thành công! Đang tải lại...');
       setTimeout(() => window.location.reload(), 1200);
     } catch (e) {
@@ -77,7 +79,7 @@ export const AppShell = ({
                   )}
                   <div className="border-t my-1" />
                   <MenuItem icon={isAdmin ? EyeOff : Settings} label={isAdmin ? 'Thoát Admin' : 'Chế độ Admin'} onClick={() => { setMenu(false); onToggleAdmin(); }} />
-                  <MenuItem icon={LogOut} label="Đăng xuất" danger onClick={() => { setMenu(false); onLogout(); }} />
+                  <MenuItem icon={LogOut} label={exitLabel || "Đăng xuất"} danger onClick={() => { setMenu(false); onLogout(); }} />
                 </div>
               </>
             )}
@@ -91,6 +93,11 @@ export const AppShell = ({
           </button>
         </div>
       </header>
+      {offline && (
+        <div className="bg-amber-100 text-amber-800 text-sm text-center px-3 py-2">
+          Không kết nối được máy chủ: đang dùng dữ liệu trên máy, hóa đơn sẽ tự gửi lên khi có mạng lại.
+        </div>
+      )}
       <input ref={fileRef} type="file" accept=".json,application/json" className="hidden" style={{ display: 'none' }} onChange={(e) => { restore(e.target.files[0]); e.target.value = ''; }} />
       <main className="flex-1">{children}</main>
       {printerHelp && <PrinterHelp onClose={() => setPrinterHelp(false)} />}
