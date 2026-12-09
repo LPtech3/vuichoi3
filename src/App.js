@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
 import CarApp from './serviceApps/CarApp';
 import BraceletApp from './serviceApps/BraceletApp';
-import { setActor } from './serviceApps/common';
+import { setActor, getActor } from './serviceApps/common';
 import AdminServices from './serviceApps/AdminServices';
 import {
   User, Lock, LogOut, RefreshCcw, Trash2,
@@ -650,7 +650,7 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify, 
     const displayedTasks = tasks.filter(t => t.role === activeRole && checkTaskVisibleToday(t));
     const reportData = checklistData[activeRole] || {};
 
-    const [attendance, setAttendance] = useState({ in: null, out: null });
+    const [attendance, setAttendance] = useState({ open: null, shifts: [] }); // open: ca đang làm (chưa ra)
     const [loadingSend, setLoadingSend] = useState(null);
     const [attLoading, setAttLoading] = useState(false);
     const [, setTick] = useState(0);
@@ -667,12 +667,10 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify, 
           const today = getTodayISO();
           const { data } = await supabase.from('time_logs').select('*').eq('user_id', user.id).eq('report_date', today);
           if (data) {
-            const checkIn = data.find(x => x.action_type === 'check_in');
-            const checkOut = data.find(x => x.action_type === 'check_out');
-            setAttendance({
-              in: checkIn ? new Date(checkIn.log_time).toLocaleTimeString('vi-VN') : null,
-              out: checkOut ? new Date(checkOut.log_time).toLocaleTimeString('vi-VN') : null
-            });
+            // Một ngày có thể làm nhiều ca: ca cuối chưa có giờ ra là ca đang làm
+            const shifts = pairShifts(data);
+            const last = shifts[shifts.length - 1];
+            setAttendance({ open: last && last.in && !last.out ? last : null, shifts });
           }
       } catch (e) { console.error(e); }
     };
@@ -783,15 +781,22 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify, 
            ) : (
              <div className="flex gap-3">
                 <div className="relative">
-                   <button type="button" disabled={!!attendance.in} onClick={() => handleAttendance('check_in')} className={`px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 cursor-pointer transition-all ${attendance.in ? 'bg-slate-100 text-slate-400 cursor-not-allowed pointer-events-none' : 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-500/30'}`}>
-                     <MapPin size={18} /> {attendance.in ? `Vào: ${attendance.in}` : 'Check In'}
+                   <button type="button" disabled={!!attendance.open} onClick={() => handleAttendance('check_in')} className={`px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 cursor-pointer transition-all ${attendance.open ? 'bg-slate-100 text-slate-400 cursor-not-allowed pointer-events-none' : 'bg-blue-600 text-white hover:bg-blue-700 shadow-lg shadow-blue-500/30'}`}>
+                     <MapPin size={18} /> {attendance.open ? `Vào: ${fmtHHMM(attendance.open.in.log_time)}` : (attendance.shifts.length ? 'Vào ca mới' : 'Check In')}
                    </button>
                 </div>
                 <div className="relative">
-                   <button type="button" disabled={!attendance.in || !!attendance.out} onClick={() => handleAttendance('check_out')} className={`px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 cursor-pointer transition-all ${attendance.out ? 'bg-slate-100 text-slate-400 pointer-events-none' : (!attendance.in ? 'opacity-50 cursor-not-allowed pointer-events-none' : 'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100')}`}>
-                     <LogOut size={18} /> {attendance.out ? `Ra: ${attendance.out}` : 'Check Out'}
+                   <button type="button" disabled={!attendance.open} onClick={() => handleAttendance('check_out')} className={`px-6 py-2.5 rounded-xl font-bold flex items-center gap-2 cursor-pointer transition-all ${!attendance.open ? 'opacity-50 cursor-not-allowed pointer-events-none text-slate-400' : 'bg-rose-50 text-rose-600 border border-rose-200 hover:bg-rose-100'}`}>
+                     <LogOut size={18} /> Check Out
                    </button>
                 </div>
+             </div>
+           )}
+           {attendance.shifts.length > 0 && (
+             <div className="w-full md:w-auto text-sm text-slate-600 space-y-0.5">
+               {attendance.shifts.map((sh, i) => (
+                 <div key={i}>Ca {i + 1}: <b className="font-mono">{sh.in ? fmtHHMM(sh.in.log_time) : '--:--'}</b> → <b className="font-mono">{sh.out ? fmtHHMM(sh.out.log_time) : (sh === attendance.open ? 'đang làm' : '--:--')}</b></div>
+               ))}
              </div>
            )}
         </div>
@@ -1658,7 +1663,7 @@ const AdminDashboard = ({ users: allUsers, roles, allTasks, initialReports, onRe
            </button>
         ))}
       </nav>
-      {tab === 'timesheet' && <AdminTimesheet users={users} />}
+      {tab === 'timesheet' && <AdminTimesheet users={users} canEdit setNotify={setNotify} />}
       {tab === 'statistics' && <AdminStatistics users={users} roles={roles} />}
       {tab === 'reports' && <AdminReports allTasks={allTasks} roles={roles} users={users} />}
       {tab === 'users' && <AdminUserManager users={allUsers} roles={roles} onRefresh={onRefresh} setNotify={setNotify} />}
@@ -1869,18 +1874,10 @@ const AdminStatistics = ({ users, roles }) => {
            const details = dateArray.map(dateStr => {
                const dayLogs = (logs || []).filter(l => l.report_date === dateStr).sort((a,b) => new Date(a.log_time) - new Date(b.log_time));
 
-               // Tìm giờ vào/ra đầu/cuối
-               const inLog = dayLogs.find(l => l.action_type === 'check_in');
-               const outLog = [...dayLogs].reverse().find(l => l.action_type === 'check_out'); // Lấy cái cuối cùng
-
-               const checkInTime = inLog ? new Date(inLog.log_time).toLocaleTimeString('vi-VN', {hour:'2-digit', minute:'2-digit'}) : null;
-               const checkOutTime = outLog ? new Date(outLog.log_time).toLocaleTimeString('vi-VN', {hour:'2-digit', minute:'2-digit'}) : null;
-
-               // Tính giờ làm thô
-               let h = 0;
-               if(inLog && outLog) {
-                   h = (new Date(outLog.log_time) - new Date(inLog.log_time)) / (1000 * 60 * 60);
-               }
+               // Nhiều ca / ngày: cộng giờ từng ca, hiện từng khoảng vào - ra
+               const dayShifts = pairShifts(dayLogs);
+               const shiftText = dayShifts.map(sh => `${sh.in ? fmtHHMM(sh.in.log_time) : '--:--'} - ${sh.out ? fmtHHMM(sh.out.log_time) : '--:--'}`).join(', ');
+               const h = dayShifts.reduce((t, sh) => t + shiftMinutes(sh), 0) / 60;
 
                // Task
                const cl = (checks || []).find(c => c.report_date === dateStr);
@@ -1900,8 +1897,7 @@ const AdminStatistics = ({ users, roles }) => {
                return {
                    date: dateStr,
                    dayName: new Date(dateStr).toLocaleDateString('vi-VN', {weekday: 'long'}),
-                   checkIn: checkInTime || '--:--',
-                   checkOut: checkOutTime || '--:--',
+                   shiftText: shiftText || '--:--',
                    hours: h.toFixed(1),
                    taskStr: total > 0 ? `${done}/${total}` : '-',
                    rating,
@@ -1955,7 +1951,7 @@ const AdminStatistics = ({ users, roles }) => {
                                        <div className="font-bold text-slate-700">{day.date.split('-').reverse().join('/')}</div>
                                        <div className="text-[10px] text-slate-400 uppercase">{day.dayName}</div>
                                    </td>
-                                   <td className="p-3 text-center font-mono text-slate-600">{day.checkIn} - {day.checkOut}</td>
+                                   <td className="p-3 text-center font-mono text-slate-600">{day.shiftText}</td>
                                    <td className="p-3 text-center font-bold text-blue-600">{parseFloat(day.hours) > 0 ? day.hours : '-'}</td>
                                    <td className="p-3 text-center">{day.taskStr}</td>
                                    <td className="p-3"><span className={day.ratingClass}>{day.rating}</span></td>
@@ -2134,66 +2130,285 @@ const AdminStatistics = ({ users, roles }) => {
   );
 };
 
-const AdminTimesheet = ({ users }) => {
+// ==========================================
+// GIÁM SÁT CHẤM CÔNG: mỗi nhân viên có thể làm nhiều ca / ngày.
+// Admin thêm / sửa / xóa giờ vào - ra (bắt buộc ghi chú), lịch sử sửa hiện ngay dưới ca đó.
+// ==========================================
+const fmtHHMM = (iso) => (iso ? new Date(iso).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false }) : '');
+const fmtDur = (min) => `${Math.floor(min / 60)}g${String(Math.round(min % 60)).padStart(2, '0')}p`;
+// Ghép các lượt vào / ra theo thứ tự giờ thành từng ca
+const pairShifts = (logs) => {
+  const sorted = [...logs].sort((a, b) => new Date(a.log_time) - new Date(b.log_time));
+  const shifts = [];
+  let open = null;
+  sorted.forEach((log) => {
+    if (log.action_type === 'check_in') {
+      if (open) shifts.push(open); // vào 2 lần liền: ca trước thiếu giờ ra
+      open = { in: log, out: null };
+    } else if (open) {
+      open.out = log;
+      shifts.push(open);
+      open = null;
+    } else {
+      shifts.push({ in: null, out: log }); // ra mà không có giờ vào
+    }
+  });
+  if (open) shifts.push(open);
+  return shifts;
+};
+const shiftMinutes = (s) => (s.in && s.out ? Math.max(0, (new Date(s.out.log_time) - new Date(s.in.log_time)) / 60000) : 0);
+// Nhận "8:05", "08:05", "8h05", "805" -> "08:05"
+const parseHHMM = (t) => {
+  const m = String(t || '').trim().match(/^(\d{1,2})\s*[:hH.]?\s*(\d{2})$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const mi = Number(m[2]);
+  if (h > 23 || mi > 59) return null;
+  return `${String(h).padStart(2, '0')}:${String(mi).padStart(2, '0')}`;
+};
+const KIND_LABEL = { check_in: 'giờ vào', check_out: 'giờ ra' };
+
+const EditLine = ({ e }) => {
+  const what =
+    e.action === 'add' ? `Thêm ${KIND_LABEL[e.kind]} ${fmtHHMM(e.new_time)}`
+    : e.action === 'delete' ? `Xóa ${KIND_LABEL[e.kind]} ${fmtHHMM(e.old_time)}`
+    : `Sửa ${KIND_LABEL[e.kind]} ${fmtHHMM(e.old_time)} → ${fmtHHMM(e.new_time)}`;
+  return (
+    <div className="text-xs text-amber-800 bg-amber-50 border border-amber-100 rounded-lg px-2 py-1">
+      <span className="font-bold">✎ {what}</span>
+      <span className="text-amber-700"> · {e.admin_name || 'Admin'} lúc {fmtHHMM(e.at)} {new Date(e.at).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })}</span>
+      <div className="text-amber-900">Ghi chú: {e.note}</div>
+    </div>
+  );
+};
+
+const ShiftEditor = ({ shift, staff, day, onClose, onSaved, setNotify }) => {
+  const [tIn, setTIn] = useState(shift && shift.in ? fmtHHMM(shift.in.log_time) : '');
+  const [tOut, setTOut] = useState(shift && shift.out ? fmtHHMM(shift.out.log_time) : '');
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+  const isNew = !shift;
+  const toIso = (t) => new Date(`${day}T${t}:00`).toISOString();
+
+  const run = async (wantIn, wantOut) => {
+    if (!note.trim()) return setNotify('Phải ghi chú lý do sửa', 'error');
+    const me = getActor() || {};
+    const edits = [];
+    const apply = async (kind, oldLog, want) => {
+      if (oldLog && !want) {
+        const { error } = await supabase.from('time_logs').delete().eq('id', oldLog.id);
+        if (error) throw error;
+        edits.push({ log_id: String(oldLog.id), kind, action: 'delete', old_time: oldLog.log_time, new_time: null });
+      } else if (oldLog && want && fmtHHMM(oldLog.log_time) !== want) {
+        const { error } = await supabase.from('time_logs').update({ log_time: toIso(want) }).eq('id', oldLog.id);
+        if (error) throw error;
+        edits.push({ log_id: String(oldLog.id), kind, action: 'edit', old_time: oldLog.log_time, new_time: toIso(want) });
+      } else if (!oldLog && want) {
+        const { data, error } = await supabase.from('time_logs')
+          .insert({ user_id: staff.id, action_type: kind, report_date: day, log_time: toIso(want) })
+          .select('id').single();
+        if (error) throw error;
+        edits.push({ log_id: String(data.id), kind, action: 'add', old_time: null, new_time: toIso(want) });
+      }
+    };
+    setSaving(true);
+    try {
+      await apply('check_in', shift && shift.in, wantIn);
+      await apply('check_out', shift && shift.out, wantOut);
+      if (!edits.length) { setNotify('Không có gì thay đổi', 'info'); setSaving(false); return; }
+      const { error } = await supabase.from('time_log_edits').insert(edits.map((e) => ({
+        ...e, staff_id: staff.id, report_date: day, note: note.trim(), admin_id: me.id || null, admin_name: me.name || 'Admin',
+      })));
+      if (error) throw error;
+      setNotify('Đã lưu, có ghi lại lịch sử sửa');
+      onSaved();
+    } catch (err) {
+      setNotify('Lỗi lưu: ' + (err.message || err), 'error');
+      setSaving(false);
+    }
+  };
+
+  const save = () => {
+    const a = tIn.trim() ? parseHHMM(tIn) : '';
+    const b = tOut.trim() ? parseHHMM(tOut) : '';
+    if (a === null || b === null) return setNotify('Giờ không hợp lệ, nhập dạng 08:30', 'error');
+    if (!a && !b) return setNotify('Nhập ít nhất giờ vào hoặc giờ ra', 'error');
+    if (a && b && b <= a) return setNotify('Giờ ra phải sau giờ vào', 'error');
+    run(a, b);
+  };
+
+  const removeShift = () => {
+    if (!window.confirm('Xóa cả ca này? Lịch sử xóa vẫn được ghi lại.')) return;
+    run('', '');
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] bg-black/50 flex items-end sm:items-center justify-center sm:p-4" onMouseDown={onClose}>
+      <div onMouseDown={(e) => e.stopPropagation()} className="w-full sm:max-w-md bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl p-5 space-y-4">
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold text-lg text-slate-800">{isNew ? 'Thêm ca' : 'Sửa ca'}: {staff.name}</h3>
+          <button onClick={onClose} className="p-2 -mr-2 rounded-full text-slate-400 hover:bg-slate-100"><X size={20} /></button>
+        </div>
+        <p className="text-sm text-slate-500">Ngày {day.split('-').reverse().join('/')}. Để trống ô nào là xóa giờ đó.</p>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="block">
+            <span className="text-xs font-bold text-slate-500">Giờ vào</span>
+            <input value={tIn} onChange={(e) => setTIn(e.target.value)} inputMode="numeric" placeholder="08:00" className="w-full border rounded-lg p-2 font-mono text-lg" />
+          </label>
+          <label className="block">
+            <span className="text-xs font-bold text-slate-500">Giờ ra</span>
+            <input value={tOut} onChange={(e) => setTOut(e.target.value)} inputMode="numeric" placeholder="17:00" className="w-full border rounded-lg p-2 font-mono text-lg" />
+          </label>
+        </div>
+        <label className="block">
+          <span className="text-xs font-bold text-slate-500">Ghi chú lý do sửa (bắt buộc)</span>
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="VD: Quên chấm ra, quản lý xác nhận về lúc 22:30" className="w-full border rounded-lg p-2 text-sm" />
+        </label>
+        <div className="flex items-center gap-2 justify-end">
+          {!isNew && <button disabled={saving} onClick={removeShift} className="mr-auto px-3 py-2 text-rose-600 font-bold rounded-lg hover:bg-rose-50">Xóa ca</button>}
+          <button onClick={onClose} className="px-4 py-2 text-slate-500 font-bold rounded-lg hover:bg-slate-100">Hủy</button>
+          <button disabled={saving} onClick={save} className="px-5 py-2 bg-blue-600 text-white font-bold rounded-lg hover:bg-blue-700 disabled:opacity-50">{saving ? 'Đang lưu...' : 'Lưu'}</button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const AdminTimesheet = ({ users, canEdit = false, setNotify = () => {} }) => {
   const [viewDate, setViewDate] = useState(getTodayISO());
   const [logs, setLogs] = useState([]);
+  const [edits, setEdits] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [editing, setEditing] = useState(null); // { staff, shift|null }
+  const [addFor, setAddFor] = useState('');
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
+    let alive = true;
     const fetchLogs = async () => {
       setLoading(true);
       try {
-        const { data, error } = await supabase
-           .from('time_logs')
-           .select('*, app_users(name, role)')
-           .eq('report_date', viewDate)
-           .order('log_time', { ascending: false });
-        if (error) throw error;
-        setLogs(data || []);
-      } catch (err) { console.error(err); } finally { setLoading(false); }
+        const [l, e] = await Promise.all([
+          supabase.from('time_logs').select('*, app_users(name, role)').eq('report_date', viewDate).order('log_time', { ascending: true }),
+          supabase.from('time_log_edits').select('*').eq('report_date', viewDate).order('at', { ascending: true }),
+        ]);
+        if (l.error) throw l.error;
+        if (!alive) return;
+        setLogs(l.data || []);
+        setEdits(e.error ? [] : e.data || []);
+      } catch (err) { console.error(err); } finally { if (alive) setLoading(false); }
     };
     fetchLogs();
-  }, [viewDate]);
+    return () => { alive = false; };
+  }, [viewDate, reload]);
+
+  const visibleIds = new Set(users.map((u) => u.id));
+  const staffIds = [...new Set([...logs.map((l) => l.user_id), ...edits.map((e) => e.staff_id)])].filter((id) => visibleIds.has(id));
+  const cards = staffIds.map((id) => {
+    const staff = users.find((u) => u.id === id) || { id, name: (logs.find((l) => l.user_id === id) || {}).app_users?.name || 'Không rõ' };
+    const shifts = pairShifts(logs.filter((l) => l.user_id === id));
+    const myEdits = edits.filter((e) => e.staff_id === id);
+    const used = new Set();
+    shifts.forEach((s) => { [s.in, s.out].forEach((x) => x && used.add(String(x.id))); });
+    return {
+      staff,
+      shifts,
+      myEdits,
+      orphan: myEdits.filter((e) => !used.has(String(e.log_id))),
+      total: shifts.reduce((t, s) => t + shiftMinutes(s), 0),
+    };
+  }).sort((a, b) => a.staff.name.localeCompare(b.staff.name));
+  const isToday = viewDate === getTodayISO();
+  const addable = users.filter((u) => u.role !== 'admin' && !isServiceAppRole(u.role));
+
+  const timeCell = (log, kind) => {
+    if (!log) return <span className="text-rose-600 font-bold text-sm">{kind === 'check_out' && isToday ? 'Đang làm' : `Thiếu ${KIND_LABEL[kind]}`}</span>;
+    return (
+      <span className="inline-flex items-center gap-1">
+        <span className="font-mono font-bold text-slate-800">{fmtHHMM(log.log_time)}</span>
+        {log.lat ? (
+          <a href={`https://maps.google.com/?q=${log.lat},${log.lng}`} target="_blank" rel="noreferrer" className="text-blue-600" title="Xem vị trí trên bản đồ"><MapPin size={14} /></a>
+        ) : <span className="text-[10px] text-slate-400">(không GPS)</span>}
+      </span>
+    );
+  };
 
   return (
     <div className="space-y-4">
-       <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex items-center gap-3">
-          <span className="text-slate-500 font-bold text-sm">Xem ngày:</span>
-          <VNDateInput type="date" value={viewDate} onChange={(e) => setViewDate(e.target.value)} className="border rounded-lg px-3 py-1.5 text-sm font-bold"/>
-          {loading && <span className="text-blue-600 text-xs font-bold animate-pulse">Đang tải...</span>}
-       </div>
-       <div className="bg-white rounded-xl shadow border border-slate-200 overflow-hidden">
-         <table className="w-full text-sm text-left">
-           <thead className="bg-slate-50 text-slate-500 uppercase font-bold text-xs border-b">
-             <tr>
-               <th className="p-4">Thời gian</th>
-               <th className="p-4">Nhân viên</th>
-               <th className="p-4">Hành động</th>
-               <th className="p-4">Vị trí (Map)</th>
-             </tr>
-           </thead>
-           <tbody className="divide-y divide-slate-50">
-             {logs.map(log => (
-               <tr key={log.id} className="hover:bg-slate-50">
-                 <td className="p-4 font-mono text-slate-600">{new Date(log.log_time).toLocaleTimeString('vi-VN')}</td>
-                 <td className="p-4 font-bold">{log.app_users?.name}</td>
-                 <td className="p-4">
-                    <span className={`px-2 py-1 rounded text-xs font-bold ${log.action_type==='check_in'?'bg-blue-100 text-blue-600':'bg-rose-100 text-rose-600'}`}>
-                       {log.action_type==='check_in' ? 'VÀO CA' : 'TAN CA'}
-                    </span>
-                 </td>
-                 <td className="p-4">
-                    {log.lat ? (
-                       <a href={`https://maps.google.com/?q=${log.lat},${log.lng}`} target="_blank" rel="noreferrer" className="flex items-center gap-1 text-blue-600 font-bold hover:underline">
-                          <MapPin size={14}/> Xem Map
-                       </a>
-                    ) : <span className="text-slate-400 text-xs">Không có GPS</span>}
-                 </td>
-               </tr>
-             ))}
-           </tbody>
-         </table>
-       </div>
+      <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-sm flex flex-wrap items-center gap-3">
+        <span className="text-slate-500 font-bold text-sm">Xem ngày:</span>
+        <VNDateInput type="date" value={viewDate} onChange={(e) => e.target.value && setViewDate(e.target.value)} className="border rounded-lg px-3 py-1.5 text-sm font-bold" />
+        {loading && <span className="text-blue-600 text-xs font-bold animate-pulse">Đang tải...</span>}
+        {canEdit && (
+          <div className="flex items-center gap-2 sm:ml-auto w-full sm:w-auto">
+            <select value={addFor} onChange={(e) => setAddFor(e.target.value)} className="border rounded-lg px-2 py-1.5 text-sm flex-1 sm:flex-none bg-white">
+              <option value="">Chọn nhân viên quên chấm công...</option>
+              {addable.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
+            </select>
+            <button disabled={!addFor} onClick={() => setEditing({ staff: users.find((u) => u.id === addFor), shift: null })} className="flex items-center gap-1 px-3 py-1.5 bg-blue-600 text-white text-sm font-bold rounded-lg disabled:opacity-40">
+              <Plus size={16} /> Thêm ca
+            </button>
+          </div>
+        )}
+      </div>
+
+      {cards.length === 0 && !loading && (
+        <div className="bg-white rounded-xl border border-slate-200 p-8 text-center text-slate-400">Không có ai chấm công ngày này.</div>
+      )}
+
+      {cards.map(({ staff, shifts, myEdits, orphan, total }) => (
+        <div key={staff.id} className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+          <div className="flex items-center justify-between gap-2 px-4 py-3 bg-slate-50 border-b">
+            <div className="font-bold text-slate-800">{staff.name}</div>
+            <div className="text-sm text-slate-500">{shifts.length} ca · <span className="font-bold text-blue-600">{fmtDur(total)}</span></div>
+          </div>
+          <div className="divide-y">
+            {shifts.map((s, i) => {
+              const ids = new Set([s.in, s.out].filter(Boolean).map((x) => String(x.id)));
+              const hist = myEdits.filter((e) => ids.has(String(e.log_id)));
+              const missing = !s.in || (!s.out && !isToday);
+              return (
+                <div key={i} className={`px-4 py-3 ${missing ? 'bg-rose-50/50' : ''}`}>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span className="text-xs font-bold text-slate-400 w-10">Ca {i + 1}</span>
+                    <span className="text-sm text-slate-500">Vào</span>{timeCell(s.in, 'check_in')}
+                    <span className="text-sm text-slate-500">Ra</span>{timeCell(s.out, 'check_out')}
+                    <span className="text-sm font-bold text-blue-600">{s.in && s.out ? fmtDur(shiftMinutes(s)) : ''}</span>
+                    {canEdit && (
+                      <button onClick={() => setEditing({ staff, shift: s })} className="ml-auto flex items-center gap-1 text-sm font-bold text-blue-600 px-2 py-1 rounded hover:bg-blue-50">
+                        <Edit3 size={14} /> Sửa
+                      </button>
+                    )}
+                  </div>
+                  {hist.length > 0 && <div className="mt-2 space-y-1 sm:ml-14">{hist.map((e) => <EditLine key={e.id} e={e} />)}</div>}
+                </div>
+              );
+            })}
+            {orphan.length > 0 && (
+              <div className="px-4 py-3 space-y-1">
+                <div className="text-xs font-bold text-slate-400">Giờ đã bị xóa</div>
+                {orphan.map((e) => <EditLine key={e.id} e={e} />)}
+              </div>
+            )}
+          </div>
+          {canEdit && (
+            <button onClick={() => setEditing({ staff, shift: null })} className="w-full text-left px-4 py-2 text-sm font-bold text-slate-500 hover:bg-slate-50 border-t flex items-center gap-1">
+              <Plus size={14} /> Thêm ca cho {staff.name}
+            </button>
+          )}
+        </div>
+      ))}
+
+      {editing && editing.staff && (
+        <ShiftEditor
+          shift={editing.shift}
+          staff={editing.staff}
+          day={viewDate}
+          setNotify={setNotify}
+          onClose={() => setEditing(null)}
+          onSaved={() => { setEditing(null); setAddFor(''); setReload((r) => r + 1); }}
+        />
+      )}
     </div>
   );
 };
