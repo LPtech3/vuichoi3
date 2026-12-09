@@ -182,6 +182,8 @@ const loadSessionId = () => {
 const saveSession = (id) => {
   localStorage.setItem(SESSION_KEY, JSON.stringify({ id }));
   localStorage.removeItem(OLD_SERVICE_SESSION_KEY);
+  // Xin trình duyệt giữ dữ liệu lâu dài (không tự xóa khi máy thiếu bộ nhớ)
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) { /* bỏ qua */ }
 };
 const clearSession = () => {
   localStorage.removeItem(SESSION_KEY);
