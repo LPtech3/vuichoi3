@@ -231,6 +231,37 @@ export default function App() {
   const [isManagerMode, setManagerMode] = useState(false);
   const [openApp, setOpenApp] = useState(null); // app bán hàng đang mở (app_qlxe / app_qlvongtay)
 
+  // Máy đang nhớ đăng nhập app: hỏi lại máy chủ khi mở web và khi quay lại tab.
+  // Tài khoản đã bị xóa hoặc không còn tick app -> tự đăng xuất.
+  const sessionId = user && isServiceAppRole(user.role) ? user.id : null;
+  useEffect(() => {
+    if (!sessionId) return undefined;
+    let alive = true;
+    const verify = async () => {
+      const { data, error } = await supabase.from('app_users').select('id, username, name, role').eq('id', sessionId).maybeSingle();
+      if (!alive || error) return; // lỗi mạng: giữ nguyên, thử lại lần sau
+      if (!data || !isServiceAppRole(data.role)) {
+        localStorage.removeItem(SERVICE_SESSION_KEY);
+        setUser(null);
+        setOpenApp(null);
+        showNotify(setNotification, 'Tài khoản không còn quyền dùng app, vui lòng đăng nhập lại', 'error');
+        return;
+      }
+      const session = { id: data.id, username: data.username, name: data.name, role: data.role };
+      localStorage.setItem(SERVICE_SESSION_KEY, JSON.stringify(session));
+      setUser(u => (u && u.role === data.role && u.name === data.name ? u : { ...session, appRoles: appRolesOf(data.role) }));
+    };
+    verify();
+    const onVisible = () => { if (document.visibilityState === 'visible') verify(); };
+    document.addEventListener('visibilitychange', onVisible);
+    const timer = setInterval(verify, 5 * 60 * 1000);
+    return () => {
+      alive = false;
+      document.removeEventListener('visibilitychange', onVisible);
+      clearInterval(timer);
+    };
+  }, [sessionId]);
+
   const handleLogin = async () => {
     setLoading(true);
     try {
