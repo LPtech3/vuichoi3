@@ -27,6 +27,12 @@ const CustomStyles = () => (
     .animate-bounce-short {
       animation: bounce 0.5s 1;
     }
+    /* Điện thoại / máy tính bảng: bảng cuộn ngang thay vì bị bóp méo, chữ gọn lại */
+    @media (max-width: 767px) {
+      main table { display: block; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+      main table th, main table td { padding: 0.5rem 0.6rem !important; white-space: nowrap; }
+      main h2 { font-size: 1.25rem; }
+    }
     /* Hide file input default style */
     input[type="file"] {
         display: none;
@@ -173,19 +179,34 @@ const processImageInput = (file, maxSizeMB = 0.3) => {
 // --- MAIN APP COMPONENT ---
 // ... (Giữ nguyên phần Imports và Utils ở trên)
 
-// --- TÀI KHOẢN ỨNG DỤNG BÁN HÀNG (Quản lý xe / Vòng tay) ---
-// Tạo/sửa trong Admin > Nhân Sự, chọn Khu vực "Ứng dụng: ...".
-export const SERVICE_APP_ROLES = { app_qlxe: 'Ứng dụng: Quản lý xe', app_qlvongtay: 'Ứng dụng: Quản lý vòng tay' };
-const isServiceAppRole = (role) => Object.prototype.hasOwnProperty.call(SERVICE_APP_ROLES, role);
+// --- QUYỀN DÙNG APP BÁN HÀNG (Quản lý xe / Vòng tay) ---
+// Admin > Nhân Sự: tick "Quản lý xe" / "Quản lý vòng tay" (lưu chung trong cột role).
+// Có tick thì nhân viên thấy thêm tab app đó. Tài khoản chỉ có tick app thì vào thẳng app.
+export const SERVICE_APP_ROLES = { app_qlxe: 'Quản lý xe', app_qlvongtay: 'Quản lý vòng tay' };
+const isAppCode = (r) => Object.prototype.hasOwnProperty.call(SERVICE_APP_ROLES, r);
+const splitRoles = (role) => (role || '').split(',').map(r => r.trim()).filter(Boolean);
+const appRolesOf = (role) => splitRoles(role).filter(isAppCode);
+const workRoleOf = (role) => splitRoles(role).filter(r => !isAppCode(r)).join(',');
+// Tài khoản chỉ dùng app (không chấm công): ẩn khỏi các màn hình nhân viên
+const isServiceAppRole = (role) => appRolesOf(role).length > 0 && !workRoleOf(role);
 const SERVICE_SESSION_KEY = 'service_app_session';
 const loadServiceSession = () => {
   try {
     const s = JSON.parse(localStorage.getItem(SERVICE_SESSION_KEY));
-    return s && isServiceAppRole(s.role) ? s : null;
+    return s && isServiceAppRole(s.role) ? { ...s, appRoles: appRolesOf(s.role) } : null;
   } catch {
     return null;
   }
 };
+
+// Mở app bán hàng toàn màn hình trên trang hiện tại
+const ServiceAppOverlay = ({ app, onClose, exitLabel = 'Quay lại' }) => (
+  <div className="fixed inset-0 z-[90] bg-slate-50 overflow-auto">
+    {app === 'app_qlxe'
+      ? <CarApp onLogout={onClose} exitLabel={exitLabel} />
+      : <BraceletApp onLogout={onClose} exitLabel={exitLabel} />}
+  </div>
+);
 
 // --- MAIN APP COMPONENT ---
 export default function App() {
@@ -208,11 +229,12 @@ export default function App() {
   // false: Xem checklist chấm công (mặc định)
   // true: Xem dashboard quản lý
   const [isManagerMode, setManagerMode] = useState(false);
+  const [openApp, setOpenApp] = useState(null); // app bán hàng đang mở (app_qlxe / app_qlvongtay)
 
   const handleLogin = async () => {
     setLoading(true);
     try {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('app_users')
         .select('*')
         .eq('username', loginForm.username)
@@ -221,15 +243,20 @@ export default function App() {
 
       if (error || !data) throw new Error("Sai thông tin đăng nhập");
 
-      // Tài khoản ứng dụng bán hàng: vào thẳng ứng dụng, giữ đăng nhập trên máy này
+      // Tài khoản chỉ dùng app bán hàng: vào thẳng app, giữ đăng nhập trên máy này
       if (isServiceAppRole(data.role)) {
         const session = { id: data.id, username: data.username, name: data.name, role: data.role };
         localStorage.setItem(SERVICE_SESSION_KEY, JSON.stringify(session));
         setLoginForm({ username: '', password: '' });
-        setUser(session);
+        setOpenApp(appRolesOf(data.role)[0]);
+        setUser({ ...session, appRoles: appRolesOf(data.role) });
         return;
       }
 
+      // Tách quyền app ra khỏi role để các phần chấm công / quản lý chạy như cũ
+      const appRoles = appRolesOf(data.role);
+      data = { ...data, role: workRoleOf(data.role), appRoles };
+      setOpenApp(null);
       setUser(data);
 
       // Reset chế độ manager mỗi khi đăng nhập lại
@@ -329,7 +356,22 @@ export default function App() {
       localStorage.removeItem(SERVICE_SESSION_KEY);
       setUser(null);
     };
-    return user.role === 'app_qlxe' ? <CarApp onLogout={logoutService} /> : <BraceletApp onLogout={logoutService} />;
+    const apps = user.appRoles || appRolesOf(user.role);
+    const current = apps.includes(openApp) ? openApp : apps[0];
+    return (
+      <div>
+        {apps.length > 1 && (
+          <div className="flex bg-slate-800 text-white text-sm">
+            {apps.map(a => (
+              <button key={a} onClick={() => setOpenApp(a)} className={`flex-1 py-2 font-bold ${a === current ? 'bg-blue-600' : 'hover:bg-slate-700'}`}>
+                {SERVICE_APP_ROLES[a]}
+              </button>
+            ))}
+          </div>
+        )}
+        {current === 'app_qlxe' ? <CarApp key={current} onLogout={logoutService} /> : <BraceletApp key={current} onLogout={logoutService} />}
+      </div>
+    );
   }
 
   const displayRole = user.role === 'admin' ? 'Quản Trị Viên' : (user.role.includes('manager') ? 'Quản Lý' : 'Nhân Viên');
@@ -348,6 +390,10 @@ export default function App() {
               </div>
            </div>
         </div>
+      )}
+
+      {openApp && (user.appRoles || []).includes(openApp) && (
+        <ServiceAppOverlay app={openApp} onClose={() => setOpenApp(null)} />
       )}
 
       {notification.msg && (
@@ -393,12 +439,17 @@ export default function App() {
 
           <div className={`absolute lg:static w-full bg-white border-b lg:border-none border-slate-200 p-4 transition-all duration-300 z-30 ${isSidebarOpen ? 'top-20 opacity-100 visible shadow-xl' : 'top-[-400px] opacity-0 invisible lg:opacity-100 lg:visible'}`}>
              <div className="mt-4 space-y-2">
+                {(user.appRoles || []).map(a => (
+                  <button key={a} onClick={() => { setOpenApp(a); setSidebarOpen(false); }} className="w-full flex items-center gap-3 p-3 rounded-xl text-blue-700 bg-blue-50 hover:bg-blue-100 transition-all font-bold">
+                    <CarFront size={18} /> {SERVICE_APP_ROLES[a]}
+                  </button>
+                ))}
                 <button onClick={() => setShowChangePass(true)} className="w-full flex items-center gap-3 p-3 rounded-xl text-slate-600 hover:bg-slate-50 transition-all font-medium">
                    <Key size={18} /> Đổi mật khẩu
                 </button>
              </div>
              <div className="mt-auto pt-4 lg:absolute lg:bottom-0 lg:w-full lg:left-0 lg:p-4 border-t border-slate-100">
-                <button onClick={() => { setUser(null); setChecklistData({}); }} className="w-full flex items-center justify-center gap-2 p-3 rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 transition-all font-medium">
+                <button onClick={() => { setUser(null); setOpenApp(null); setChecklistData({}); }} className="w-full flex items-center justify-center gap-2 p-3 rounded-xl text-rose-600 bg-rose-50 hover:bg-rose-100 transition-all font-medium">
                   <LogOut size={18} /> Đăng xuất
                 </button>
              </div>
@@ -407,6 +458,16 @@ export default function App() {
 
         <main className="flex-1 bg-slate-50/50 p-4 lg:p-8 overflow-y-auto">
           <div className="max-w-6xl mx-auto">
+            {/* Tab app bán hàng cho nhân viên được tick quyền */}
+            {user.role !== 'admin' && (user.appRoles || []).length > 0 && (
+              <div className="flex gap-2 mb-4">
+                {user.appRoles.map(a => (
+                  <button key={a} onClick={() => setOpenApp(a)} className="flex-1 sm:flex-none flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-blue-600 text-white font-bold shadow hover:bg-blue-700">
+                    <CarFront size={18} /> {SERVICE_APP_ROLES[a]}
+                  </button>
+                ))}
+              </div>
+            )}
             {/* --- LOGIC HIỂN THỊ DASHBOARD --- */}
             {user.role === 'admin' ? (
               // Admin: Luôn hiện AdminDashboard
@@ -1388,9 +1449,9 @@ const AdminShiftScheduler = ({ users, roles }) => {
              <div>
                <label className="block text-xs font-bold text-slate-500 uppercase mb-1">Khoảng thời gian áp dụng</label>
                <div className="flex items-center gap-2">
-                 <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="w-full border rounded-lg px-3 py-2 font-bold text-slate-700"/>
+                 <input type="date" value={fromDate} onChange={e => setFromDate(e.target.value)} className="w-full min-w-0 px-2 border rounded-lg px-3 py-2 font-bold text-slate-700"/>
                  <span className="text-slate-400">➔</span>
-                 <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="w-full border rounded-lg px-3 py-2 font-bold text-slate-700"/>
+                 <input type="date" value={toDate} onChange={e => setToDate(e.target.value)} className="w-full min-w-0 px-2 border rounded-lg px-3 py-2 font-bold text-slate-700"/>
                </div>
              </div>
 
@@ -1521,7 +1582,7 @@ const AdminDashboard = ({ users: allUsers, roles, allTasks, initialReports, onRe
   const users = allUsers.filter(u => !isServiceAppRole(u.role));
   return (
     <div>
-      <div className="flex gap-4 mb-6 border-b border-slate-200 pb-1 overflow-x-auto">
+      <div className="grid grid-cols-4 gap-1 mb-6 sm:flex sm:flex-wrap sm:gap-x-1 sm:border-b sm:border-slate-200">
         {[
            {id: 'timesheet', icon: CalendarClock, label: 'Giám Sát'},
            {id: 'statistics', icon: BarChart3, label: 'Thống Kê & Lương'},
@@ -1532,7 +1593,7 @@ const AdminDashboard = ({ users: allUsers, roles, allTasks, initialReports, onRe
            {id: 'roles', icon: Briefcase, label: 'Khu Vực'},
            {id: 'services', icon: CarFront, label: 'Dịch Vụ'}
         ].map(t => (
-           <button key={t.id} onClick={() => setTab(t.id)} className={`flex items-center gap-2 px-4 py-3 font-bold text-sm whitespace-nowrap transition-all border-b-2 ${tab === t.id ? 'border-blue-600 text-blue-600' : 'border-transparent text-slate-500 hover:text-slate-800'}`}><t.icon size={18}/> {t.label}</button>
+           <button key={t.id} onClick={() => setTab(t.id)} className={`flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-2 px-1 py-2 sm:px-3 sm:py-3 font-bold text-[11px] leading-tight text-center sm:text-sm sm:whitespace-nowrap transition-all rounded-lg sm:rounded-none border-b-2 ${tab === t.id ? 'border-blue-600 text-blue-600 bg-blue-50 sm:bg-transparent' : 'border-transparent text-slate-500 hover:text-slate-800'}`}><t.icon size={18}/> {t.label}</button>
         ))}
         <button onClick={onRefresh} className="ml-auto p-2 text-slate-400 hover:text-blue-600"><RefreshCcw size={18}/></button>
       </div>
@@ -1943,7 +2004,7 @@ const AdminStatistics = ({ users, roles }) => {
           </div>
           <div className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm">
              <div className="flex justify-between items-start mb-2">
-                <div><p className="text-slate-400 text-xs font-bold uppercase">Ước Tính Lương (Cơ bản)</p><h3 className="text-2xl font-bold text-slate-800">{(stats.reduce((acc, curr) => acc + curr.rawHours, 0) * 25000).toLocaleString()}đ</h3></div>
+                <div><p className="text-slate-400 text-xs font-bold uppercase">Ước Tính Lương (Cơ bản)</p><h3 className="text-2xl font-bold text-slate-800">{Math.round(stats.reduce((acc, curr) => acc + curr.rawHours, 0) * 25000).toLocaleString('vi-VN')}đ</h3></div>
                 <div className="p-2 bg-emerald-50 text-emerald-600 rounded-lg"><DollarSign size={20}/></div>
              </div>
              <p className="text-[10px] text-slate-400 mt-1">*Ví dụ: 25k/h (Chưa cấu hình)</p>
@@ -1988,7 +2049,7 @@ const AdminStatistics = ({ users, roles }) => {
                     <td className="p-4"><span className="bg-slate-100 text-slate-600 px-2 py-1 rounded text-xs font-bold uppercase">{s.role}</span></td>
                     <td className="p-4 text-center font-bold text-slate-600">{s.workDays}</td>
                     <td className="p-4 text-center font-bold text-blue-600">{s.totalHours}h</td>
-                    <td className="p-4 text-right font-mono font-bold text-emerald-600">{(s.rawHours * 25000).toLocaleString()}đ</td>
+                    <td className="p-4 text-right font-mono font-bold text-emerald-600">{Math.round(s.rawHours * 25000).toLocaleString('vi-VN')}đ</td>
                     <td className="p-4">
                        <div className="w-full bg-slate-100 rounded-full h-2.5 mb-1">
                           <div className={`h-2.5 rounded-full ${s.completionRate >= 80 ? 'bg-emerald-500' : (s.completionRate >= 50 ? 'bg-blue-500' : 'bg-orange-500')}`} style={{width: `${s.completionRate}%`}}></div>
@@ -2410,9 +2471,6 @@ const AdminUserList = ({ users, roles, onRefresh, setNotify }) => {
                     {/* Thêm option Manager nếu cần quản lý vùng */}
                     {roles.map(r => (
                         <option key={`manager_${r.code}`} value={`manager,${r.code}`}>Quản lý - {r.name}</option>
-                    ))}
-                    {Object.entries(SERVICE_APP_ROLES).map(([code, label]) => (
-                        <option key={code} value={code}>{label}</option>
                     ))}
                 </select>
                 <p className="text-[10px] text-slate-400 mt-1 italic">
@@ -2853,10 +2911,10 @@ const AdminRoleManager = ({ roles, onRefresh, setNotify }) => {
    return (
       <div className="bg-white p-4 rounded-xl border border-slate-200">
          <h3 className="font-bold text-slate-700 mb-4">Thêm Khu Vực Mới</h3>
-         <div className="flex gap-3 mb-6">
-            <input className="border rounded p-2 flex-1" placeholder="Mã (vd: bep_chinh)" value={newRole.code} onChange={e => setNewRole({...newRole, code: e.target.value})}/>
-            <input className="border rounded p-2 flex-1" placeholder="Tên hiển thị (vd: Bếp Chính)" value={newRole.name} onChange={e => setNewRole({...newRole, name: e.target.value})}/>
-            <button onClick={handleAdd} className="bg-emerald-600 text-white px-4 rounded font-bold">Thêm</button>
+         <div className="flex flex-col sm:flex-row gap-3 mb-6">
+            <input className="border rounded p-2 flex-1 min-w-0" placeholder="Mã (vd: bep_chinh)" value={newRole.code} onChange={e => setNewRole({...newRole, code: e.target.value})}/>
+            <input className="border rounded p-2 flex-1 min-w-0" placeholder="Tên hiển thị (vd: Bếp Chính)" value={newRole.name} onChange={e => setNewRole({...newRole, name: e.target.value})}/>
+            <button onClick={handleAdd} className="bg-emerald-600 text-white px-4 py-2 rounded font-bold">Thêm</button>
          </div>
          <div className="space-y-2">
             {roles.map(r => (
@@ -3018,6 +3076,12 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
                      <label className="flex items-center gap-2 text-sm font-bold text-orange-600">
                          <input type="checkbox" checked={formData.role.includes('manager')} onChange={() => handleRoleChange('manager')}/> Manager
                      </label>
+                     {Object.entries(SERVICE_APP_ROLES).map(([code, label]) => (
+                         <label key={code} className="flex items-center gap-2 text-sm font-bold text-blue-600">
+                             <input type="checkbox" checked={formData.role.includes(code)} onChange={() => handleRoleChange(code)}/> {label}
+                             <span className="text-[10px] font-normal text-slate-400">(hiện tab app)</span>
+                         </label>
+                     ))}
                      <div className="border-t my-1"></div>
                      {roles.map(r => (
                          <label key={r.code} className="flex items-center gap-2 text-sm">
@@ -3065,12 +3129,12 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
                  <label className="text-xs font-bold text-slate-700 mb-2 block uppercase flex items-center gap-1">
                    <Users size={14}/> Nhân viên được quản lý:
                  </label>
-                 {users.filter(u => u.role !== 'admin' && !u.role.includes('manager')).length === 0 ? (
+                 {users.filter(u => u.role !== 'admin' && !u.role.includes('manager') && !isServiceAppRole(u.role)).length === 0 ? (
                    <p className="text-xs text-slate-400 italic">Chưa có nhân viên nào</p>
                  ) : (
                    <div className="space-y-2">
                      {users
-                       .filter(u => u.role !== 'admin' && !u.role.includes('manager'))
+                       .filter(u => u.role !== 'admin' && !u.role.includes('manager') && !isServiceAppRole(u.role))
                        .map(u => (
                          <label key={u.id} className={`flex items-center gap-2 text-sm p-2 rounded transition-colors cursor-pointer ${formData.managed_users.includes(u.id) ? 'bg-emerald-50 border border-emerald-200' : 'hover:bg-slate-50'}`}>
                            <input
@@ -3133,8 +3197,8 @@ const AdminUserManager = ({ users, roles, onRefresh, setNotify }) => {
                      <td className="p-4">
                          <div className="flex flex-wrap gap-1">
                              {u.role.split(',').map(r => (
-                                <span key={r} className={`px-2 py-1 rounded text-xs font-bold uppercase ${r.includes('admin') ? 'bg-purple-100 text-purple-600' : (r.includes('manager') ? 'bg-orange-100 text-orange-600' : 'bg-slate-100 text-slate-500')}`}>
-                                    {r}
+                                <span key={r} className={`px-2 py-1 rounded text-xs font-bold ${isAppCode(r) ? 'bg-blue-100 text-blue-600' : 'uppercase ' + (r.includes('admin') ? 'bg-purple-100 text-purple-600' : (r.includes('manager') ? 'bg-orange-100 text-orange-600' : 'bg-slate-100 text-slate-500'))}`}>
+                                    {SERVICE_APP_ROLES[r] || roles.find(x => x.code === r)?.name || r}
                                 </span>
                              ))}
                          </div>
