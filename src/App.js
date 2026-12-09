@@ -1,15 +1,15 @@
-import React, { useState, useEffect, useRef, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import { supabase } from './supabaseClient';
 import CarApp from './serviceApps/CarApp';
 import BraceletApp from './serviceApps/BraceletApp';
 import {
-  User, Lock, LogOut, RefreshCcw, Camera, Trash2, Plus,
+  User, Lock, LogOut, RefreshCcw, Camera, Trash2,
   CheckCircle2, Clock, Send, Loader2,
   LayoutDashboard, Menu, X, ShieldCheck,
   Users, ListTodo, Image as ImageIcon, MapPin, Briefcase,
   CalendarClock, AlertTriangle, AlertCircle,
-  Edit3, Copy, Key, Save, XCircle, BarChart3, TrendingUp, DollarSign, Calendar, Filter, ChevronRight,
-  Eye, EyeOff, UserCog, Layers, CheckSquare, Settings // <--- Thêm vào đây
+  Edit3, Key, Save, BarChart3, TrendingUp, DollarSign, Calendar, Filter, ChevronRight,
+  Eye, EyeOff, UserCog, Layers, Settings // <--- Thêm vào đây
 } from 'lucide-react';
 
 // --- STYLES ---
@@ -126,6 +126,7 @@ const checkIsLateWithBuffer = (timeLabel, bufferMins = 0, isDone = false) => {
     } catch (e) { return false; }
 }
 
+// eslint-disable-next-line no-unused-vars
 const sortTasksByTime = (tasks) => {
     if(!tasks || !Array.isArray(tasks)) return [];
     return tasks.sort((a, b) => {
@@ -507,6 +508,7 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
         checkAttendanceStatus();
         const timer = setInterval(() => setTick(t => t + 1), 30000);
         return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
 
     const checkAttendanceStatus = async () => {
@@ -734,6 +736,7 @@ const StaffDashboard = ({ user, tasks, checklistData, onUpdateLocal, setNotify }
 
 // ==========================================
 // --- COMPONENT MỚI: LỊCH SỬ HOẠT ĐỘNG (BỘ LỌC NÂNG CAO) ---
+// eslint-disable-next-line no-unused-vars
 const AdminHistoryLog = ({ users, roles }) => {
   // State quản lý bộ lọc
   const [filterType, setFilterType] = useState('date'); // 'date' | 'month' | 'range'
@@ -813,6 +816,7 @@ const AdminHistoryLog = ({ users, roles }) => {
   // Tự động tải khi thay đổi filter (có thể bỏ nếu muốn bấm nút mới tải)
   useEffect(() => {
     fetchLogs();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dateRange, filterUserId, filterRole]); // Dependency: Chạy lại khi bộ lọc đổi
 
   // Lọc danh sách user theo Role đã chọn (để hiển thị trong dropdown)
@@ -1274,6 +1278,7 @@ const AdminShiftScheduler = ({ users, roles }) => {
 
   useEffect(() => {
     fetchShifts();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewDate]);
 
   // Xử lý chọn Role (Multi-select)
@@ -1708,6 +1713,7 @@ const AdminStatistics = ({ users, roles }) => {
   // Tự động tính lại khi thay đổi bất kỳ bộ lọc nào
   useEffect(() => {
     calculateStats();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterType, selectedDate, selectedRange, selectedMonth, selectedYear, filterUserId, filterRole]);
 
 
@@ -1781,6 +1787,7 @@ const AdminStatistics = ({ users, roles }) => {
            setDailyStats(details);
         }
         fetchDetail();
+     // eslint-disable-next-line react-hooks/exhaustive-deps
      }, [user]);
 
      return (
@@ -2281,6 +2288,7 @@ const AdminReports = ({ allTasks, roles, users }) => {
     </div>
   );
 };
+// eslint-disable-next-line no-unused-vars
 const AdminUserList = ({ users, roles, onRefresh, setNotify }) => {
   const [editingUser, setEditingUser] = useState(null);
   const [filterRole, setFilterRole] = useState(''); // State cho bộ lọc khu vực
@@ -2568,6 +2576,7 @@ const AdminTaskManager = ({ allTasks, roles, onRefresh, setNotify }) => {
     if(roles.length > 0 && !editing.role && !editing.id) {
         setEditing(prev => ({...prev, role: roles[0].code}));
     }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [roles]);
 
   // Xử lý lưu công việc
