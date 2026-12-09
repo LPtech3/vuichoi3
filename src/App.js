@@ -33,6 +33,9 @@ const CustomStyles = () => (
       main table th, main table td { padding: 0.5rem 0.6rem !important; white-space: nowrap; }
       main h2 { font-size: 1.25rem; }
     }
+    /* Chừa chỗ cho thanh tab cố định ở cuối trang (điện thoại / máy tính bảng) */
+    .admin-bottom-pad { padding-bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
+    @media (min-width: 1024px) { .admin-bottom-pad { padding-bottom: 0; } }
     /* Hide file input default style */
     input[type="file"] {
         display: none;
@@ -1545,7 +1548,7 @@ const AdminDashboard = ({ users: allUsers, roles, allTasks, initialReports, onRe
   // Tài khoản ứng dụng bán hàng không phải nhân viên: chỉ hiện ở tab Nhân Sự
   const users = allUsers.filter(u => !isServiceAppRole(u.role));
   return (
-    <div>
+    <div className="admin-bottom-pad">
       {/* Máy tính: tab ở trên */}
       <div className="hidden lg:flex flex-wrap gap-x-1 mb-6 border-b border-slate-200">
         {ADMIN_TABS.map(t => (
@@ -1565,7 +1568,6 @@ const AdminDashboard = ({ users: allUsers, roles, allTasks, initialReports, onRe
            </button>
         ))}
       </nav>
-      <div className="lg:hidden h-16" />
       {tab === 'timesheet' && <AdminTimesheet users={users} />}
       {tab === 'statistics' && <AdminStatistics users={users} roles={roles} />}
       {tab === 'reports' && <AdminReports allTasks={allTasks} roles={roles} users={users} />}
