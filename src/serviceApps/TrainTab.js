@@ -13,7 +13,8 @@ const SEATS_PER_ROW = 2;
 const PRICE_COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ec4899', '#8b5cf6', '#ef4444'];
 export const DEFAULT_TRAIN = {
   cars: 3,
-  rows: 4,
+  rows: 2,
+  rowsPerCar: [1, 2, 2], // toa 1 (đầu tàu) 1 hàng, các toa sau 2 hàng
   minutes: 10,
   prices: [
     { id: 'tre-em', name: 'Trẻ em', price: 30000, color: PRICE_COLORS[0] },
@@ -59,6 +60,9 @@ const savePhoto = (row) => {
 };
 
 const seatKey = (c, r, s) => `${c}-${r}-${s}`;
+// Số hàng của toa thứ c (mỗi toa cài riêng; cấu hình cũ chỉ có 1 số chung)
+const rowsOf = (cfg, c) => Number((cfg.rowsPerCar || [])[c - 1]) || cfg.rows || 1;
+const capacityOf = (cfg) => Array.from({ length: cfg.cars }, (_, i) => rowsOf(cfg, i + 1)).reduce((a, b) => a + b, 0) * SEATS_PER_ROW;
 const countBy = (seats, prices) =>
   prices.map((p) => ({ ...p, n: Object.values(seats).filter((v) => v === p.id).length })).filter((p) => p.n > 0);
 const summaryText = (counts) => counts.map((p) => `${p.n} ${p.name.toLowerCase()}`).join(', ');
@@ -73,10 +77,10 @@ const TrainMap = ({ cfg, seats, priceOf, onSeat, readOnly }) => (
         <div key={c} className="snap-start shrink-0 bg-white rounded-2xl border-2 border-slate-200 p-2.5 shadow-sm">
           <div className="flex items-center justify-between mb-2 px-1 gap-3">
             <span className="font-bold text-slate-700 text-sm flex items-center gap-1">{c === 1 ? <TrainFront size={16} /> : null} Toa {c}</span>
-            <span className="text-xs text-slate-400">{used}/{cfg.rows * SEATS_PER_ROW}</span>
+            <span className="text-xs text-slate-400">{used}/{rowsOf(cfg, c) * SEATS_PER_ROW}</span>
           </div>
           <div className="space-y-1.5">
-            {Array.from({ length: cfg.rows }, (_, ri) => (
+            {Array.from({ length: rowsOf(cfg, c) }, (_, ri) => (
               <div key={ri} className="flex items-center gap-1.5">
                 <span className="w-4 text-[10px] text-slate-300 text-right">{ri + 1}</span>
                 {Array.from({ length: SEATS_PER_ROW }, (_, si) => {
@@ -105,8 +109,22 @@ const TrainMap = ({ cfg, seats, priceOf, onSeat, readOnly }) => (
 
 // ---------- Admin: cài đặt tàu ----------
 const TrainSettings = ({ cfg, onSave, onClose }) => {
-  const [f, setF] = useState(() => JSON.parse(JSON.stringify(cfg)));
   const num = (v, min, max) => Math.max(min, Math.min(max, parseInt(String(v).replace(/\D/g, ''), 10) || min));
+  const [f, setF] = useState(() => {
+    const x = JSON.parse(JSON.stringify(cfg));
+    x.rowsPerCar = Array.from({ length: x.cars }, (_, i) => rowsOf(cfg, i + 1));
+    return x;
+  });
+  const nCars = num(f.cars, 1, 20);
+  // Đổi số toa: giữ số hàng các toa cũ, toa mới lấy theo toa cuối
+  const setCars = (v) => setF((x) => {
+    const n = num(v, 1, 20);
+    const last = x.rowsPerCar[x.rowsPerCar.length - 1] || 2;
+    const rowsPerCar = Array.from({ length: n }, (_, i) => (x.rowsPerCar[i] !== undefined ? x.rowsPerCar[i] : last));
+    return { ...x, cars: v, rowsPerCar };
+  });
+  const setRows = (i, v) => setF((x) => ({ ...x, rowsPerCar: x.rowsPerCar.map((r, j) => (j === i ? v : r)) }));
+  const rowsList = Array.from({ length: nCars }, (_, i) => num(f.rowsPerCar[i], 1, 20));
   const setPrice = (i, patch) => setF((x) => ({ ...x, prices: x.prices.map((p, j) => (j === i ? { ...p, ...patch } : p)) }));
   return (
     <Modal
@@ -118,17 +136,25 @@ const TrainSettings = ({ cfg, onSave, onClose }) => {
           <Btn onClick={() => {
             const prices = f.prices.filter((p) => p.name.trim()).map((p) => ({ ...p, name: p.name.trim(), price: Number(String(p.price).replace(/\D/g, '')) || 0 }));
             if (!prices.length) return;
-            onSave({ cars: num(f.cars, 1, 20), rows: num(f.rows, 1, 20), minutes: num(f.minutes, 1, 180), prices });
+            onSave({ cars: nCars, rows: Math.max(...rowsList), rowsPerCar: rowsList, minutes: num(f.minutes, 1, 180), prices });
           }}>Lưu</Btn>
         </>
       }
     >
-      <div className="grid grid-cols-3 gap-2">
-        <Field label="Số toa"><input className={inputCls} inputMode="numeric" value={f.cars} onChange={(e) => setF({ ...f, cars: e.target.value })} /></Field>
-        <Field label="Hàng / toa"><input className={inputCls} inputMode="numeric" value={f.rows} onChange={(e) => setF({ ...f, rows: e.target.value })} /></Field>
+      <div className="grid grid-cols-2 gap-2">
+        <Field label="Số toa"><input className={inputCls} inputMode="numeric" value={f.cars} onChange={(e) => setCars(e.target.value)} /></Field>
         <Field label="Phút / lượt"><input className={inputCls} inputMode="numeric" value={f.minutes} onChange={(e) => setF({ ...f, minutes: e.target.value })} /></Field>
       </div>
-      <p className="text-xs text-slate-500 mb-3">Mỗi hàng 2 ghế → tổng {num(f.cars, 1, 20) * num(f.rows, 1, 20) * SEATS_PER_ROW} ghế.</p>
+      <div className="text-xs font-bold text-slate-500 mb-1">Số hàng từng toa (1 hàng = 2 ghế)</div>
+      <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 mb-1">
+        {rowsList.map((_, i) => (
+          <label key={i} className="flex items-center gap-1.5 border border-slate-300 rounded-lg px-2 py-1.5 bg-white">
+            <span className="text-xs font-bold text-slate-500 whitespace-nowrap">Toa {i + 1}</span>
+            <input className="w-full min-w-0 text-right font-bold outline-none" inputMode="numeric" value={f.rowsPerCar[i]} onChange={(e) => setRows(i, e.target.value)} />
+          </label>
+        ))}
+      </div>
+      <p className="text-xs text-slate-500 mb-3">Tổng {rowsList.reduce((a, b) => a + b, 0)} hàng → {rowsList.reduce((a, b) => a + b, 0) * SEATS_PER_ROW} ghế.</p>
       <div className="text-xs font-bold text-slate-500 mb-1">Loại giá</div>
       <div className="space-y-2">
         {f.prices.map((p, i) => (
@@ -235,7 +261,7 @@ export default function TrainTab({ store, ids, sync, toast, showBill, makeBill, 
   const counts = countBy(seats, cfg.prices);
   const nGuests = counts.reduce((s, p) => s + p.n, 0);
   const total = counts.reduce((s, p) => s + p.n * p.price, 0);
-  const capacity = cfg.cars * cfg.rows * SEATS_PER_ROW;
+  const capacity = capacityOf(cfg);
 
   const onSeat = (k) => {
     if (run.status !== 'boarding') return;
@@ -291,7 +317,7 @@ export default function TrainTab({ store, ids, sync, toast, showBill, makeBill, 
     <div className="max-w-5xl mx-auto p-3 pb-40 space-y-3">
       <div className="flex items-center gap-2">
         <h2 className="font-bold text-lg flex items-center gap-2"><TrainFront size={22} className="text-rose-500" /> Tàu Lửa</h2>
-        <span className="text-xs text-slate-500">{cfg.cars} toa · {cfg.rows} hàng/toa · {capacity} ghế · {cfg.minutes} phút/lượt</span>
+        <span className="text-xs text-slate-500">{cfg.cars} toa · {capacity} ghế · {cfg.minutes} phút/lượt</span>
         {admin && (
           <button onClick={() => setSettings(true)} className="ml-auto flex items-center gap-1 px-3 py-1.5 rounded-lg bg-slate-800 text-white text-sm font-bold">
             <Settings size={16} /> Cài đặt tàu
