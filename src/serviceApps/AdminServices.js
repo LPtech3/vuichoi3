@@ -3,7 +3,7 @@
 //  - Quản lý trò chơi (nhà phao, câu cá, tàu lửa...): doanh thu theo trò chơi, hóa đơn, nhật ký
 //  - Nút "Mở app" để cài giá, thêm xe / dịch vụ, thống kê, xóa hóa đơn
 import React, { useEffect, useMemo, useState } from 'react';
-import { Car, FerrisWheel, ExternalLink, RefreshCcw, Receipt, History, TrendingUp } from 'lucide-react';
+import { Car, FerrisWheel, ExternalLink, RefreshCcw, Receipt, History, TrendingUp, TrainFront, X } from 'lucide-react';
 import { supabase } from '../supabaseClient';
 import { fmtMoney, fmtDate } from './common';
 import CarApp from './CarApp';
@@ -261,6 +261,61 @@ const RevenueAndInvoices = ({ app, day }) => {
   );
 };
 
+// ---------- Ảnh toa tàu mỗi lượt (giữ 4 ngày) ----------
+const TrainPhotos = ({ day }) => {
+  const [rows, setRows] = useState([]);
+  const [big, setBig] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const load = async () => {
+      const [from, to] = dayRange(day);
+      const { data } = await supabase
+        .from('train_photos')
+        .select('*')
+        .gte('at', from.toISOString())
+        .lt('at', to.toISOString())
+        .order('at', { ascending: false })
+        .limit(300);
+      if (alive) setRows(data || []);
+    };
+    load();
+    const channel = supabase
+      .channel(`train_photos_${Math.random().toString(36).slice(2)}`)
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'train_photos' }, load)
+      .subscribe();
+    return () => { alive = false; supabase.removeChannel(channel); };
+  }, [day]);
+  const old = (Date.now() - new Date(`${day}T00:00:00`).getTime()) / 86400000 > 4;
+  return (
+    <Card title={`Ảnh tàu lửa từng lượt (${rows.length})`} icon={TrainFront}>
+      {rows.length === 0 ? (
+        <p className="text-slate-500 text-sm">{old ? 'Ảnh chỉ giữ 4 ngày, ngày này đã tự xóa.' : 'Chưa có lượt tàu nào.'}</p>
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          {rows.map((r) => (
+            <button key={r.id} onClick={() => setBig(r)} className="text-left rounded-xl overflow-hidden border border-slate-200 bg-slate-50 hover:shadow">
+              <img src={r.image} alt={`Lượt ${r.run_id}`} className="w-full aspect-[4/3] object-cover bg-slate-200" loading="lazy" />
+              <div className="p-2 text-xs">
+                <div className="font-bold text-slate-800">{fmtDate(r.at, 'HH:mm')} · {r.run_id}</div>
+                <div className="text-slate-500 truncate">{r.summary}</div>
+                <div className="text-slate-400 truncate">{r.staff_name || 'Không rõ'}</div>
+              </div>
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="text-xs text-slate-400 mt-3">Ảnh tự xóa sau 4 ngày để nhẹ dữ liệu.</p>
+      {big && (
+        <div className="fixed inset-0 z-[300] bg-black/90 flex flex-col items-center justify-center p-3" onClick={() => setBig(null)}>
+          <button className="absolute top-3 right-3 p-2 text-white"><X size={28} /></button>
+          <img src={big.image} alt="" className="max-w-full max-h-[80vh] rounded-lg" />
+          <div className="text-white text-sm mt-3 text-center">{fmtDate(big.at, 'HH:mm dd/MM/yyyy')} · Lượt {big.run_id} · {big.summary} · {big.staff_name || 'Không rõ'}</div>
+        </div>
+      )}
+    </Card>
+  );
+};
+
 // ---------- Nhật ký thao tác của 1 app ----------
 const ACTION_COLORS = {
   'Xóa hóa đơn': 'bg-red-100 text-red-700',
@@ -270,6 +325,8 @@ const ACTION_COLORS = {
   'Cho thuê xe': 'bg-blue-100 text-blue-700',
   'Tạo hóa đơn': 'bg-purple-100 text-purple-700',
   'Bán đồ uống': 'bg-sky-100 text-sky-700',
+  'Chạy tàu': 'bg-emerald-100 text-emerald-700',
+  'Kết thúc tàu sớm': 'bg-orange-100 text-orange-700',
 };
 
 const ActivityLog = ({ app, day }) => {
@@ -386,6 +443,7 @@ export default function AdminServices() {
 
       {app === 'qlxe' && day === todayStr() && <RunningCars />}
       <RevenueAndInvoices key={app} app={app} day={day} />
+      {app === 'qlvt' && <TrainPhotos day={day} />}
       <ActivityLog key={`log-${app}`} app={app} day={day} />
     </div>
   );

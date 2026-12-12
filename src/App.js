@@ -11,7 +11,7 @@ import {
   Users, ListTodo, MapPin, Briefcase,
   CalendarClock, AlertTriangle, AlertCircle,
   Edit3, Key, Save, BarChart3, TrendingUp, DollarSign, Calendar, Filter, ChevronRight,
-  Eye, EyeOff, UserCog, Layers, CarFront, Receipt // <--- Thêm vào đây
+  Eye, EyeOff, UserCog, Layers, CarFront, Receipt, TrainFront // <--- Thêm vào đây
 } from 'lucide-react';
 import VNDateInput from './VNDateInput';
 
@@ -522,6 +522,7 @@ export default function App() {
                 ] : []),
                 ...(hasGame ? [
                   { id: 'game:0', icon: Receipt, label: hasCar ? 'Tạo HĐ Trò Chơi' : 'Tạo Hóa Đơn' },
+                  { id: 'game:1', icon: TrainFront, label: 'Tàu Lửa' },
                 ] : []),
               ];
               const current = tabs.find(t => t.id === staffTab) || tabs[0];
@@ -586,7 +587,7 @@ export default function App() {
                   )}
                   {hasGame && (
                     <div className={onGame ? '' : 'hidden'}>
-                      <GameApp embedded tab={0} onLogout={logout} />
+                      <GameApp embedded tab={onGame ? Number(current.id.slice(5)) : 0} onLogout={logout} />
                     </div>
                   )}
                 </div>

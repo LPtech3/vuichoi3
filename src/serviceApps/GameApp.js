@@ -11,6 +11,8 @@ import {
 } from './ui';
 import { AppShell } from './shell';
 import { SectionTitle, ColorPicker } from './CarApp';
+import TrainTab from './TrainTab';
+import { TrainFront } from 'lucide-react';
 
 const store = createStore('qlvt');
 const ids = createInvoiceIdGenerator(store, 'HD2');
@@ -535,7 +537,7 @@ const STAT_OPTIONS = {
   unitLabel: 'thuê',
 };
 
-// embedded: tab Hóa Đơn nằm trong thanh tab chung của trang nhân viên
+// embedded: tab nằm trong thanh tab chung của trang nhân viên (0 = Tạo hóa đơn, 1 = Tàu Lửa)
 export default function GameApp({ onLogout, startAdmin = false, exitLabel, embedded = false, tab: tabProp = 0 }) {
   const [toastNode, toast] = useToast();
   // Cài Đặt Giá + Thống Kê chỉ dành cho tài khoản admin của web (mở từ tab Dịch Vụ)
@@ -548,14 +550,15 @@ export default function GameApp({ onLogout, startAdmin = false, exitLabel, embed
   const [listKey, setListKey] = useState(0);
 
   const tabs = useMemo(() => {
-    const base = [{ label: 'Hóa Đơn', icon: Receipt }];
+    const base = [{ label: 'Hóa Đơn', icon: Receipt }, { label: 'Tàu Lửa', icon: TrainFront }];
     return admin ? [...base, { label: 'Cài Đặt Giá', icon: Tag }, { label: 'Thống Kê', icon: BarChart3 }] : base;
   }, [admin]);
 
   if (!ready) return embedded ? <CloudLoading inline /> : <CloudLoading />;
 
   // Nhân viên: chỉ tạo hóa đơn mới, không xem danh sách hóa đơn cũ (cần xem / xóa thì nhắn admin)
-  const content = !admin ? (
+  const train = <TrainTab store={store} ids={ids} sync={sync} toast={toast} showBill={setBill} makeBill={(items, baseId) => <CombinedBill items={items} baseId={baseId} />} admin={admin} rev={rev} />;
+  const content = tab === 1 ? train : !admin ? (
     <>
       <CreateInvoiceScreen
         key={listKey}
@@ -576,8 +579,8 @@ export default function GameApp({ onLogout, startAdmin = false, exitLabel, embed
   ) : (
     <>
       {tab === 0 && <CombinedTab key={`${listKey}-${rev}`} showBill={setBill} openCreate={() => setCreating(true)} />}
-      {tab === 1 && admin && <PricingTab toast={toast} />}
-      {tab === 2 && admin && <StatisticsTab key={rev} store={store} sync={sync} toast={toast} options={STAT_OPTIONS} />}
+      {tab === 2 && admin && <PricingTab toast={toast} />}
+      {tab === 3 && admin && <StatisticsTab key={rev} store={store} sync={sync} toast={toast} options={STAT_OPTIONS} />}
     </>
   );
 
